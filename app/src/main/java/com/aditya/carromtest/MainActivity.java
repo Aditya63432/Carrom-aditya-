@@ -58,6 +58,8 @@ public class MainActivity extends Activity {
 
         @Override protected void onDraw(Canvas c) {
             super.onDraw(c);
+            // Advance the simulation on every animation frame while a shot is active.
+            if(moving) updatePhysics();
             float sx=getWidth()/W, sy=getHeight()/H;
             c.save(); c.scale(sx,sy);
             p.setColor(Color.rgb(45,28,18)); c.drawColor(Color.rgb(35,24,18));
