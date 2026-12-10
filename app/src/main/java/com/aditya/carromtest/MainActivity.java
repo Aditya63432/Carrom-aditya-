@@ -106,24 +106,59 @@ public class MainActivity extends Activity {
         }
 
         @Override public boolean onTouchEvent(MotionEvent e) {
-            float x=e.getX()*W/getWidth(), y=e.getY()*H/getHeight();
-            if(e.getAction()==MotionEvent.ACTION_DOWN) {
-                if(x>620 && y<145) { reset(); return true; }
-                if(!moving && Math.hypot(x-striker.x,y-striker.y)<75) {
-                    dragging=true; downX=x; downY=y; dragX=x; dragY=y; invalidate(); return true;
+            // Convert local screen coordinates to the board's 800 x 1100 coordinate space.
+            float x=e.getX()*W/Math.max(1,getWidth());
+            float y=e.getY()*H/Math.max(1,getHeight());
+            int action=e.getActionMasked();
+
+            if(action==MotionEvent.ACTION_DOWN) {
+                if(x>610 && y<155) { reset(); return true; }
+                if(!moving) {
+                    // Accept touches on the striker OR anywhere in the lower shooting lane.
+                    // This makes the control forgiving on phones with different screen sizes.
+                    boolean onStriker=Math.hypot(x-striker.x,y-striker.y)<115;
+                    boolean inShootingLane=y>760 && y<1015 && x>left+25 && x<right-25;
+                    if(onStriker || inShootingLane) {
+                        if(inShootingLane && !onStriker) {
+                            striker.x=Math.max(left+striker.r+8,Math.min(right-striker.r-8,x));
+                            striker.y=930;
+                        }
+                        dragging=true;
+                        downX=striker.x; downY=striker.y;
+                        dragX=x; dragY=y;
+                        invalidate();
+                        return true;
+                    }
                 }
-            } else if(e.getAction()==MotionEvent.ACTION_MOVE && dragging) {
-                dragX=x; dragY=y; invalidate(); return true;
-            } else if(e.getAction()==MotionEvent.ACTION_UP && dragging) {
-                float dx=downX-x, dy=downY-y;
-                float len=(float)Math.hypot(dx,dy);
-                if(len>5) {
-                    float power=Math.min(22,len*0.085f);
-                    striker.vx=dx/len*power; striker.vy=dy/len*power;
-                    moving=true; last=0;
-                }
-                dragging=false; invalidate(); return true;
+                return true;
             }
+            if(action==MotionEvent.ACTION_MOVE && dragging) {
+                dragX=x; dragY=y;
+                invalidate();
+                return true;
+            }
+            if((action==MotionEvent.ACTION_UP || action==MotionEvent.ACTION_CANCEL) && dragging) {
+                if(action==MotionEvent.ACTION_UP) {
+                    // Pull opposite to the desired shot direction, then release.
+                    float dx=downX-x, dy=downY-y;
+                    float len=(float)Math.hypot(dx,dy);
+                    if(len>7) {
+                        float power=Math.min(25,len*0.11f);
+                        striker.vx=dx/len*power;
+                        striker.vy=dy/len*power;
+                        moving=true;
+                    }
+                }
+                dragging=false;
+                invalidate();
+                performClick();
+                return true;
+            }
+            return true;
+        }
+
+        @Override public boolean performClick() {
+            super.performClick();
             return true;
         }
 
