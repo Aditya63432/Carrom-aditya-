@@ -1,4 +1,4 @@
-# Testing status - Carrom Legends 0.6.0
+# Testing status - Carrom Legends 0.7.0
 
 Be clear about what has and has not been verified.
 
@@ -13,6 +13,7 @@ About 100 unit tests on the JVM. A failing test stops the APK from being publish
 - Levels and unlocks: 50 level curve, level-up rewards paid once, unlock table, shop level and coin checks, equip rules.
 - Missions and achievements: caps, one claim only, daily and weekly reset, clock rollback.
 - Tournaments: entry fee, level requirement, prize paid once, elimination, draw replay, cooldowns, forfeit.
+- Chests, gems, events, coin sets, and the physics-based aim preview (does not touch the real board).
 - Audio synthesis: every sound exists, is audible, does not clip; music loops seamlessly; valid WAV data.
 
 ## NOT verified yet (needs a real phone)
