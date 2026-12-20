@@ -97,17 +97,6 @@ private fun formatTime(secs: Long): String {
 }
 
 @Composable
-private fun Panel(title: String, content: @Composable () -> Unit) {
-    Column(
-        Modifier.fillMaxWidth().background(Palette.Panel, RoundedCornerShape(16.dp)).border(1.dp, Color(0x55F6BD3C), RoundedCornerShape(16.dp)).padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        Text(title, color = Palette.GoldLight, fontWeight = FontWeight.Bold, fontSize = 16.sp)
-        content()
-    }
-}
-
-@Composable
 private fun StatRow(label: String, value: String) {
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
         Text(label, color = Palette.TextSoft, fontSize = 14.sp)

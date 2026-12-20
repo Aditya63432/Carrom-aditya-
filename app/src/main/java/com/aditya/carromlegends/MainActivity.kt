@@ -17,6 +17,8 @@ import com.aditya.carromlegends.ai.AiLevel
 import com.aditya.carromlegends.game.GameMode
 import com.aditya.carromlegends.save.FileSaveRepository
 import com.aditya.carromlegends.save.SaveManager
+import com.aditya.carromlegends.ui.CollectionScreen
+import com.aditya.carromlegends.ui.RewardsScreen
 import com.aditya.carromlegends.ui.GameScreen
 import com.aditya.carromlegends.ui.MenuScreen
 import com.aditya.carromlegends.ui.Palette
@@ -45,9 +47,13 @@ class MainActivity : ComponentActivity() {
                             onExit = { screen = "menu" },
                         )
                         "profile" -> ProfileScreen(save) { screen = "menu" }
+                        "rewards" -> RewardsScreen(save) { screen = "menu" }
+                        "collection" -> CollectionScreen(save) { screen = "menu" }
                         else -> MenuScreen(
-                            playerName = save.data.name,
+                            save = save,
                             onProfile = { screen = "profile" },
+                            onRewards = { screen = "rewards" },
+                            onCollection = { screen = "collection" },
                             onPlay = { m, ai ->
                                 modeName = m.name
                                 aiName = ai?.name ?: ""

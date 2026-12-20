@@ -35,12 +35,27 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import com.aditya.carromlegends.ai.AiLevel
+import androidx.compose.foundation.layout.fillMaxHeight
+import com.aditya.carromlegends.economy.DailyRewards
+import com.aditya.carromlegends.economy.Progression
 import com.aditya.carromlegends.game.GameMode
+import com.aditya.carromlegends.save.SaveManager
 
 @Composable
-fun MenuScreen(playerName: String, onProfile: () -> Unit, onPlay: (GameMode, AiLevel?) -> Unit) {
+fun MenuScreen(save: SaveManager, onProfile: () -> Unit, onRewards: () -> Unit, onCollection: () -> Unit, onPlay: (GameMode, AiLevel?) -> Unit) {
+    val playerName = save.data.name
+    val info = Progression.info(save.data.xp)
+    val loginReady = DailyRewards.loginStatus(save.data, System.currentTimeMillis()).available
+    val shotReady = DailyRewards.freeShotStatus(save.data, System.currentTimeMillis()).available
     var choosing by remember { mutableStateOf<GameMode?>(null) }
     Box(Modifier.fillMaxSize().background(Palette.background)) {
+        Column(Modifier.align(Alignment.TopStart).padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text("${save.data.coins} coins", color = Palette.GoldLight, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+            Text("Level ${info.level}" + if (info.maxed) " (max)" else "  ${info.xpIntoLevel}/${info.xpForNext} XP", color = Palette.TextSoft, fontSize = 12.sp)
+            Box(Modifier.size(width = 110.dp, height = 6.dp).background(Color(0x44FFFFFF), RoundedCornerShape(3.dp))) {
+                Box(Modifier.fillMaxHeight().fillMaxWidth(info.fraction).background(Palette.Teal, RoundedCornerShape(3.dp)))
+            }
+        }
         Box(
             Modifier.align(Alignment.TopEnd).padding(14.dp)
                 .background(Color(0x55000000), RoundedCornerShape(20.dp))
@@ -53,7 +68,7 @@ fun MenuScreen(playerName: String, onProfile: () -> Unit, onPlay: (GameMode, AiL
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
-            Spacer(Modifier.height(8.dp))
+            Spacer(Modifier.height(44.dp))
             Text("CARROM", fontSize = 44.sp, fontWeight = FontWeight.Black, color = Palette.GoldLight, letterSpacing = 6.sp)
             Text("LEGENDS", fontSize = 30.sp, fontWeight = FontWeight.Black, color = Palette.Gold, letterSpacing = 10.sp)
             Text("powered by Adi", fontSize = 13.sp, color = Palette.TextSoft)
@@ -63,16 +78,16 @@ fun MenuScreen(playerName: String, onProfile: () -> Unit, onPlay: (GameMode, AiL
             ModeCard("Play Freestyle", "Every coin scores: black 10, white 20, queen 50. First to 155.", Color(0xFFF2A21F), Color(0xFFB4650A)) { choosing = GameMode.FREESTYLE }
             ModeCard("Practice", "Alone on the board. No turns, no penalties.", Color(0xFF3B6FD8), Color(0xFF1C3A85)) { onPlay(GameMode.PRACTICE, null) }
 
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                SmallTile(if (loginReady || shotReady) "Daily rewards  •" else "Daily rewards", Modifier.weight(1f), onRewards)
+                SmallTile("Strikers and boards", Modifier.weight(1f), onCollection)
+            }
             Text("COMING NEXT", color = Palette.TextSoft, fontSize = 12.sp, letterSpacing = 3.sp, modifier = Modifier.padding(top = 6.dp))
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 Soon("Tournaments", Modifier.weight(1f))
-                Soon("Daily rewards", Modifier.weight(1f))
-            }
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                Soon("Strikers and boards", Modifier.weight(1f))
                 Soon("Online play", Modifier.weight(1f))
             }
-            Text("Version 0.3.0", color = Color(0x88FFFFFF), fontSize = 11.sp, modifier = Modifier.padding(top = 8.dp))
+            Text("Version 0.4.0", color = Color(0x88FFFFFF), fontSize = 11.sp, modifier = Modifier.padding(top = 8.dp))
         }
         val c = choosing
         if (c != null) OpponentDialog(c, onPick = { lvl -> choosing = null; onPlay(c, lvl) }, onDismiss = { choosing = null })
@@ -94,6 +109,15 @@ private fun ModeCard(title: String, sub: String, c1: Color, c2: Color, onClick: 
             Text(sub, color = Color(0xFFEFE6FF), fontSize = 12.sp)
         }
     }
+}
+
+@Composable
+private fun SmallTile(text: String, modifier: Modifier, onClick: () -> Unit) {
+    Box(
+        modifier.height(54.dp).background(Brush.horizontalGradient(listOf(Color(0xFF6A3BC0), Color(0xFF45208F))), RoundedCornerShape(14.dp))
+            .border(1.5.dp, Palette.goldBrush, RoundedCornerShape(14.dp)).clickable(onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) { Text(text, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold, textAlign = androidx.compose.ui.text.style.TextAlign.Center) }
 }
 
 @Composable

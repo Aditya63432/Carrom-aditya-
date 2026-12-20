@@ -46,6 +46,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.aditya.carromlegends.ai.AiLevel
 import com.aditya.carromlegends.ai.AiPlayer
+import com.aditya.carromlegends.catalog.Catalog
+import com.aditya.carromlegends.catalog.StrikerStats
+import com.aditya.carromlegends.economy.MatchReward
 import com.aditya.carromlegends.game.CarromMatch
 import com.aditya.carromlegends.game.GameMode
 import com.aditya.carromlegends.game.Phase
@@ -65,6 +68,11 @@ private const val FULL_POWER_DRAG_CM = 14.0
 @Composable
 fun GameScreen(mode: GameMode, ai: AiLevel?, save: SaveManager, onExit: () -> Unit) {
     val match = remember(mode) { CarromMatch(mode = mode) }
+    val boardDef = Catalog.board(save.data.equippedBoard)
+    val strikerDef = Catalog.striker(save.data.equippedStriker)
+    // Casual play against the computer or alone gives the equipped striker a very small power bonus. Two-player games stay equal.
+    match.playerOneSpeedScale = if (ai != null || mode == GameMode.PRACTICE) StrikerStats.shotSpeedMultiplier(strikerDef) else 1.0
+    var matchId by remember { mutableStateOf(java.util.UUID.randomUUID().toString()) }
     val haptic = LocalHapticFeedback.current
     var thinking by remember { mutableStateOf(false) }
     var startedAt by remember { mutableStateOf(System.currentTimeMillis()) }
@@ -159,7 +167,7 @@ fun GameScreen(mode: GameMode, ai: AiLevel?, save: SaveManager, onExit: () -> Un
                 else -> match.winner == Player.ONE
             }
             save.recordMatch(
-                MatchOutcome(mode, ai != null, humanWon, match.score(Player.ONE), ((System.currentTimeMillis() - startedAt) / 1000).coerceAtLeast(0)),
+                MatchOutcome(mode, ai != null, humanWon, match.score(Player.ONE), ((System.currentTimeMillis() - startedAt) / 1000).coerceAtLeast(0), matchId, ai?.name),
             )
         }
         if (match.phase != Phase.GAME_OVER) recorded = false
@@ -216,7 +224,7 @@ fun GameScreen(mode: GameMode, ai: AiLevel?, save: SaveManager, onExit: () -> Un
                         },
                 ) {
                     @Suppress("UNUSED_VARIABLE") val redraw = frame
-                    drawCarrom(match, tf, art, aim, seconds)
+                    drawCarrom(match, tf, art, aim, seconds, boardDef, strikerDef)
                 }
             }
 
@@ -236,7 +244,7 @@ fun GameScreen(mode: GameMode, ai: AiLevel?, save: SaveManager, onExit: () -> Un
     }
 
     if (match.phase == Phase.GAME_OVER) {
-        ResultDialog(match, mode, ai, onAgain = { match.restart(); startedAt = System.currentTimeMillis(); aim = null; say(startMessage(mode)); frame++ }, onExit = onExit)
+        ResultDialog(match, mode, ai, save.lastReward, onAgain = { match.restart(); matchId = java.util.UUID.randomUUID().toString(); startedAt = System.currentTimeMillis(); aim = null; say(startMessage(mode)); frame++ }, onExit = onExit)
     }
     if (paused && match.phase != Phase.GAME_OVER) {
         PauseDialog(
@@ -374,7 +382,7 @@ fun GoldButton(text: String, modifier: Modifier = Modifier, enabled: Boolean = t
 }
 
 @Composable
-private fun ResultDialog(match: CarromMatch, mode: GameMode, ai: AiLevel?, onAgain: () -> Unit, onExit: () -> Unit) {
+private fun ResultDialog(match: CarromMatch, mode: GameMode, ai: AiLevel?, reward: MatchReward, onAgain: () -> Unit, onExit: () -> Unit) {
     DialogShell {
         val title = when {
             mode == GameMode.PRACTICE -> "Board cleared!"
@@ -386,6 +394,11 @@ private fun ResultDialog(match: CarromMatch, mode: GameMode, ai: AiLevel?, onAga
         Text(title, fontSize = 26.sp, fontWeight = FontWeight.Bold, color = Palette.GoldLight)
         if (mode != GameMode.PRACTICE) Text("Score  ${match.score(Player.ONE)} : ${match.score(Player.TWO)}", fontSize = 18.sp, color = Color.White)
         else Text("Points ${match.score(Player.ONE)} in ${match.shotCount} shots", fontSize = 18.sp, color = Color.White)
+        if (reward.coins > 0 || reward.xp > 0) {
+            Text("+${reward.coins} coins   +${reward.xp} XP", fontSize = 16.sp, color = Palette.Gold, fontWeight = FontWeight.Bold)
+            if (reward.levelsGained.isNotEmpty()) Text("Level ${reward.levelsGained.last()}!  +${reward.levelUpCoins} coins", fontSize = 15.sp, color = Palette.Teal, fontWeight = FontWeight.Bold)
+            for (u in reward.unlocked) Text("Unlocked: $u", fontSize = 13.sp, color = Palette.TextSoft)
+        }
         GoldButton("Play again", Modifier.fillMaxWidth(), onClick = onAgain)
         GoldButton("Main menu", Modifier.fillMaxWidth(), onClick = onExit)
     }

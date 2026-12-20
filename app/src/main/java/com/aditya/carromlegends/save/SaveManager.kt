@@ -4,6 +4,12 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.aditya.carromlegends.game.GameMode
+import com.aditya.carromlegends.economy.ClaimResult
+import com.aditya.carromlegends.economy.DailyRewards
+import com.aditya.carromlegends.economy.FreeShotTier
+import com.aditya.carromlegends.economy.GameProgress
+import com.aditya.carromlegends.economy.MatchReward
+import com.aditya.carromlegends.economy.ShopResult
 import java.util.UUID
 
 /** What happened in a finished match, from the human player's side. */
@@ -14,6 +20,9 @@ data class MatchOutcome(
     val humanWon: Boolean?,
     val coinsPocketed: Int,
     val seconds: Long,
+    /** Unique per match. A reward is paid once per id. Empty = no reward (used by older tests). */
+    val matchId: String = "",
+    val aiLevel: String? = null,
 )
 
 /**
@@ -33,8 +42,9 @@ class SaveManager(private val repo: SaveRepository) {
         recoveredFromDamage = r.recoveredFromCorruption
         var d = r.data
         if (d.installId.isBlank()) d = d.copy(installId = UUID.randomUUID().toString())
+        d = GameProgress.ensureStarted(d, System.currentTimeMillis())
         data = d
-        if (r.source == LoadSource.FRESH || d !== r.data) persist(d)
+        persist(d)
     }
 
     @Synchronized
@@ -52,7 +62,41 @@ class SaveManager(private val repo: SaveRepository) {
         }
     }
 
-    fun recordMatch(o: MatchOutcome) = update { it.withMatch(o) }
+    /** The reward from the latest finished match, shown on the result dialog. */
+    var lastReward: MatchReward by mutableStateOf(MatchReward.NONE)
+        private set
+
+    fun recordMatch(o: MatchOutcome): MatchReward {
+        var reward = MatchReward.NONE
+        update {
+            val (d, r) = GameProgress.rewardMatch(it.withMatch(o), o, System.currentTimeMillis())
+            reward = r
+            d
+        }
+        lastReward = reward
+        return reward
+    }
+
+    private fun shop(r: ShopResult): ShopResult {
+        if (r is ShopResult.Ok) update { r.data }
+        return r
+    }
+    fun buyStriker(id: String) = shop(GameProgress.buyStriker(data, id, System.currentTimeMillis()))
+    fun buyBoard(id: String) = shop(GameProgress.buyBoard(data, id, System.currentTimeMillis()))
+    fun equipStriker(id: String) = shop(GameProgress.equipStriker(data, id))
+    fun equipBoard(id: String) = shop(GameProgress.equipBoard(data, id))
+
+    fun claimFreeShot(tier: FreeShotTier): ClaimResult = claim { DailyRewards.claimFreeShot(it, tier, System.currentTimeMillis()) }
+    fun claimLogin(): ClaimResult = claim { DailyRewards.claimLogin(it, System.currentTimeMillis()) }
+
+    private fun claim(f: (SaveData) -> ClaimResult): ClaimResult {
+        val r = f(data)
+        if (r is ClaimResult.Ok) update { r.data }
+        return r
+    }
+
+    /** Remembers the latest time seen. Call on app start and when a screen opens. */
+    fun touchClock() = update { DailyRewards.touch(it, System.currentTimeMillis()) }
 
     fun setName(name: String) = update { it.copy(name = name.trim().take(16).ifBlank { "Player" }) }
     fun setSettings(s: Settings) = update { it.copy(settings = s) }

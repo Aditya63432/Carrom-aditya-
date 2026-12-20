@@ -164,14 +164,18 @@ class CarromMatch(
      * Fires the striker. [angleRad] is the direction in board coordinates (0 = right, pi/2 = up the screen)
      * and [power] runs from 0 to 1. Returns false if the shot is not allowed right now.
      */
+    /** Small casual-play bonus from the equipped striker for Player 1 (1.0 = none). Online and ranked play will keep this at 1.0. */
+    var playerOneSpeedScale: Double = 1.0
+
     fun shoot(angleRad: Double, power: Double): Boolean {
         if (phase != Phase.AIMING) return false
         if (power.isNaN() || angleRad.isNaN() || power < config.minShotPower) return false
         val s = striker ?: return false
         if (strikerBlocked()) return false
         val p = power.coerceIn(0.0, 1.0)
-        s.vx = cos(angleRad) * p * config.maxShotSpeed
-        s.vy = sin(angleRad) * p * config.maxShotSpeed
+        val speed = p * config.maxShotSpeed * (if (current == Player.ONE) playerOneSpeedScale else 1.0)
+        s.vx = cos(angleRad) * speed
+        s.vy = sin(angleRad) * speed
         phase = Phase.SIMULATING
         shotTime = 0.0
         accumulator = 0.0
