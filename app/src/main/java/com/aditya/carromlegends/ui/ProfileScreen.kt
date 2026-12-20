@@ -51,7 +51,7 @@ fun ProfileScreen(save: SaveManager, onBack: () -> Unit) {
                 Box(
                     Modifier.size(64.dp)
                         .border(2.dp, Palette.Gold, RoundedCornerShape(14.dp))
-                        .background(Brush.linearGradient(listOf(Color(0xFF3FA7D6), Color(0xFF1B4F8A))), RoundedCornerShape(14.dp)),
+                        .background(Brush.linearGradient(Avatars.colors(d.avatar)), RoundedCornerShape(14.dp)),
                     contentAlignment = Alignment.Center,
                 ) { Text(d.name.take(1).uppercase(), color = Color.White, fontSize = 30.sp, fontWeight = FontWeight.Bold) }
                 OutlinedTextField(
@@ -63,6 +63,27 @@ fun ProfileScreen(save: SaveManager, onBack: () -> Unit) {
                 )
             }
             GoldButton("Save name", Modifier.fillMaxWidth(), enabled = name.trim().isNotEmpty() && name.trim() != d.name) { save.setName(name) }
+
+            Panel("Avatar") {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    for (i in Avatars.styles.indices) {
+                        Box(
+                            Modifier.weight(1f).height(36.dp)
+                                .background(Brush.linearGradient(Avatars.colors(i)), androidx.compose.foundation.shape.CircleShape)
+                                .border(if (d.avatar == i) 3.dp else 1.dp, if (d.avatar == i) Palette.GoldLight else Color(0x55FFFFFF), androidx.compose.foundation.shape.CircleShape)
+                                .clickable { save.setAvatar(i) },
+                        )
+                    }
+                }
+            }
+
+            Panel("Collection") {
+                StatRow("Level", "${com.aditya.carromlegends.economy.Progression.levelFor(d.xp)}")
+                StatRow("Equipped striker", com.aditya.carromlegends.catalog.Catalog.striker(d.equippedStriker).name)
+                StatRow("Strikers owned", "${d.ownedStrikers.size} / ${com.aditya.carromlegends.catalog.Catalog.strikers.size}")
+                StatRow("Boards unlocked", "${d.ownedBoards.size} / ${com.aditya.carromlegends.catalog.Catalog.boards.size}")
+                StatRow("Achievements claimed", "${d.claimedAchievements.size} / ${com.aditya.carromlegends.economy.Achievements.all.size}")
+            }
 
             Panel("Statistics") {
                 StatRow("Matches played", "${d.stats.matchesPlayed}")

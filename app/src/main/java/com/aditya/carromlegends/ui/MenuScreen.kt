@@ -67,6 +67,7 @@ fun MenuScreen(save: SaveManager, onNavigate: (String) -> Unit, onPlay: (GameMod
     val now = System.currentTimeMillis()
     val loginReady = DailyRewards.loginStatus(d, now).available
     val shotReady = DailyRewards.freeShotStatus(d, now).available
+    val missionsReady = com.aditya.carromlegends.economy.Missions.current(d).count { it.done && !it.claimed } + com.aditya.carromlegends.economy.Achievements.unclaimed(d)
     var choosing by remember { mutableStateOf<GameMode?>(null) }
     val nav = { id: String -> audio?.play(Sfx.MENU_OPEN, 0.6f); onNavigate(id) }
 
@@ -83,7 +84,8 @@ fun MenuScreen(save: SaveManager, onNavigate: (String) -> Unit, onPlay: (GameMod
         Tile("Friends", "Needs a server", Icon.PEOPLE, 0xFF4C7BE0, 0xFF22408F, "Soon") { nav("feature:friends") },
         Tile("Leaderboards", "Your best records", Icon.PODIUM, 0xFFC59A1E, 0xFF6E4E08) { nav("feature:leaderboards") },
         Tile("Strikers & Boards", "20 strikers, 10 boards", Icon.STRIKER, 0xFF1FA6A0, 0xFF0C5A5A) { nav("collection") },
-        Tile("Shop", "Spend your coins", Icon.BAG, 0xFFE0568A, 0xFF8A1B52) { nav("collection") },
+        Tile("Missions", "Daily, weekly, achievements", Icon.TARGET, 0xFF2E9B5A, 0xFF145A30, if (missionsReady > 0) "!" else "") { nav("missions") },
+        Tile("Shop", "Spend your coins", Icon.BAG, 0xFFE0568A, 0xFF8A1B52) { nav("shop") },
         Tile("Profile", "Stats and settings", Icon.PERSON, 0xFF7A5AD6, 0xFF3E2A8A) { nav("profile") },
     )
 
@@ -98,7 +100,7 @@ fun MenuScreen(save: SaveManager, onNavigate: (String) -> Unit, onPlay: (GameMod
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 Box(
-                    Modifier.size(52.dp).background(Brush.linearGradient(listOf(Color(0xFF3FA7D6), Color(0xFF1B4F8A))), CircleShape).border(2.dp, Palette.goldBrush, CircleShape).clickable { nav("profile") },
+                    Modifier.size(52.dp).background(Brush.linearGradient(Avatars.colors(d.avatar)), CircleShape).border(2.dp, Palette.goldBrush, CircleShape).clickable { nav("profile") },
                     contentAlignment = Alignment.Center,
                 ) { Text(d.name.take(1).uppercase(), color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.Black) }
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {

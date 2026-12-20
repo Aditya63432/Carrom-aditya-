@@ -8,6 +8,9 @@ import com.aditya.carromlegends.economy.ClaimResult
 import com.aditya.carromlegends.economy.DailyRewards
 import com.aditya.carromlegends.economy.FreeShotTier
 import com.aditya.carromlegends.economy.GameProgress
+import com.aditya.carromlegends.economy.Achievements
+import com.aditya.carromlegends.economy.Metric
+import com.aditya.carromlegends.economy.Missions
 import com.aditya.carromlegends.economy.MatchReward
 import com.aditya.carromlegends.economy.ShopResult
 import java.util.UUID
@@ -42,7 +45,7 @@ class SaveManager(private val repo: SaveRepository) {
         recoveredFromDamage = r.recoveredFromCorruption
         var d = r.data
         if (d.installId.isBlank()) d = d.copy(installId = UUID.randomUUID().toString())
-        d = GameProgress.ensureStarted(d, System.currentTimeMillis())
+        d = Missions.refresh(GameProgress.ensureStarted(d, System.currentTimeMillis()), System.currentTimeMillis())
         data = d
         persist(d)
     }
@@ -69,9 +72,18 @@ class SaveManager(private val repo: SaveRepository) {
     fun recordMatch(o: MatchOutcome): MatchReward {
         var reward = MatchReward.NONE
         update {
-            val (d, r) = GameProgress.rewardMatch(it.withMatch(o), o, System.currentTimeMillis())
+            val now = System.currentTimeMillis()
+            val (d0, r) = GameProgress.rewardMatch(it.withMatch(o), o, now)
             reward = r
-            d
+            var d = d0
+            if (o.mode != GameMode.PRACTICE) {
+                d = Missions.record(d, Metric.PLAY, 1, now)
+                if (o.humanWon == true) {
+                    d = Missions.record(d, Metric.WIN, 1, now)
+                    if (o.vsComputer && (o.aiLevel == "HARD" || o.aiLevel == "EXPERT")) d = Missions.record(d, Metric.WIN_HARD, 1, now)
+                }
+            }
+            Missions.record(d, Metric.POCKET, o.coinsPocketed, now)
         }
         lastReward = reward
         return reward
@@ -86,7 +98,26 @@ class SaveManager(private val repo: SaveRepository) {
     fun equipStriker(id: String) = shop(GameProgress.equipStriker(data, id))
     fun equipBoard(id: String) = shop(GameProgress.equipBoard(data, id))
 
-    fun claimFreeShot(tier: FreeShotTier): ClaimResult = claim { DailyRewards.claimFreeShot(it, tier, System.currentTimeMillis()) }
+    fun claimFreeShot(tier: FreeShotTier): ClaimResult {
+        val r = claim { DailyRewards.claimFreeShot(it, tier, System.currentTimeMillis()) }
+        if (r is ClaimResult.Ok) update { Missions.record(it, Metric.FREE_SHOT, 1, System.currentTimeMillis()) }
+        return r
+    }
+
+    fun refreshMissions() = update { Missions.refresh(it, System.currentTimeMillis()) }
+
+    /** Returns the coins paid, or null if nothing could be claimed. */
+    fun claimMission(id: String): Long? {
+        val r = Missions.claim(data, id, System.currentTimeMillis()) ?: return null
+        update { r.first }
+        return r.second
+    }
+
+    fun claimAchievement(id: String): Long? {
+        val r = Achievements.claim(data, id, System.currentTimeMillis()) ?: return null
+        update { r.first }
+        return r.second
+    }
     fun claimLogin(): ClaimResult = claim { DailyRewards.claimLogin(it, System.currentTimeMillis()) }
 
     private fun claim(f: (SaveData) -> ClaimResult): ClaimResult {
@@ -120,6 +151,7 @@ class SaveManager(private val repo: SaveRepository) {
     fun touchClock() = update { DailyRewards.touch(it, System.currentTimeMillis()) }
 
     fun setName(name: String) = update { it.copy(name = name.trim().take(16).ifBlank { "Player" }) }
+    fun setAvatar(i: Int) = update { it.copy(avatar = i.coerceIn(0, 7)) }
     fun setSettings(s: Settings) = update { it.copy(settings = s) }
 }
 

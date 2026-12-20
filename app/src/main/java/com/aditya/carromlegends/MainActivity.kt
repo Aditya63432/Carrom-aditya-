@@ -13,7 +13,12 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.foundation.layout.Box
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.remember
+import com.aditya.carromlegends.ui.FxOverlay
+import com.aditya.carromlegends.ui.FxState
+import com.aditya.carromlegends.ui.LocalFx
 import androidx.compose.runtime.LaunchedEffect
 import com.aditya.carromlegends.ai.AiLevel
 import com.aditya.carromlegends.audio.AudioEngine
@@ -26,6 +31,7 @@ import com.aditya.carromlegends.save.SaveManager
 import com.aditya.carromlegends.tournament.RoundOutcome
 import com.aditya.carromlegends.ui.TournamentScreen
 import com.aditya.carromlegends.ui.CollectionScreen
+import com.aditya.carromlegends.ui.MissionsScreen
 import com.aditya.carromlegends.ui.LeaderboardScreen
 import com.aditya.carromlegends.ui.OnlineFeatureScreen
 import com.aditya.carromlegends.ui.RewardsScreen
@@ -47,7 +53,9 @@ class MainActivity : ComponentActivity() {
             MaterialTheme(
                 colorScheme = darkColorScheme(primary = Palette.Gold, background = Palette.BgTop, surface = Palette.BgMid),
             ) {
-                CompositionLocalProvider(LocalAudio provides audio) {
+                val fx = remember { FxState() }
+                CompositionLocalProvider(LocalAudio provides audio, LocalFx provides fx) {
+                Box(Modifier.fillMaxSize()) {
                 Surface(Modifier.fillMaxSize().systemBarsPadding(), color = Palette.BgTop) {
                     // Which screen is showing. Saved so recreating the activity returns to the same screen.
                     var screen by rememberSaveable { mutableStateOf("menu") }
@@ -70,6 +78,8 @@ class MainActivity : ComponentActivity() {
                         "profile" -> ProfileScreen(save) { screen = "menu" }
                         "rewards" -> RewardsScreen(save) { screen = "menu" }
                         "collection" -> CollectionScreen(save) { screen = "menu" }
+                        "missions" -> MissionsScreen(save) { screen = "menu" }
+                        "shop" -> CollectionScreen(save, shopMode = true) { screen = "menu" }
                         "feature:leaderboards" -> LeaderboardScreen(save) { screen = "menu" }
                         "feature:friends" -> OnlineFeatureScreen("friends") { screen = "menu" }
                         "feature:online" -> OnlineFeatureScreen("online") { screen = "menu" }
@@ -99,6 +109,8 @@ class MainActivity : ComponentActivity() {
                             },
                         )
                     }
+                }
+                FxOverlay(fx, audio)
                 }
                 }
             }

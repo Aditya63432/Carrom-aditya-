@@ -102,6 +102,7 @@ fun GameScreen(
     var matchId by remember { mutableStateOf(java.util.UUID.randomUUID().toString()) }
     val haptic = LocalHapticFeedback.current
     val audio = LocalAudio.current
+    val fx = LocalFx.current
     val bursts = remember { ArrayList<Burst>() }
     var lastCurrent by remember { mutableStateOf(match.current) }
     var thinking by remember { mutableStateOf(false) }
@@ -210,6 +211,9 @@ fun GameScreen(
                 MatchOutcome(mode, ai != null, humanWon, match.score(Player.ONE), ((System.currentTimeMillis() - startedAt) / 1000).coerceAtLeast(0), if (onFinished != null) "" else matchId, ai?.name),
             )
             onFinished?.invoke(humanWon)
+            if (humanWon == true && mode != GameMode.PRACTICE) fx?.victory()
+            val lv = save.lastReward.levelsGained
+            if (lv.isNotEmpty() && onFinished == null) { kotlinx.coroutines.delay(1800); fx?.levelUp(lv.last()) }
         }
         if (match.phase != Phase.GAME_OVER) recorded = false
     }
@@ -220,7 +224,7 @@ fun GameScreen(
     Box(Modifier.fillMaxSize().background(Palette.background)) {
         @Suppress("UNUSED_VARIABLE") val tick = frame
         Column(Modifier.fillMaxSize().padding(horizontal = 12.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            TopBar(match, mode, ai, save.data.name, tick)
+            TopBar(match, mode, ai, save.data.name, save.data.avatar, tick)
 
             BoxWithConstraints(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
                 val density = LocalDensity.current
@@ -307,9 +311,9 @@ private fun startMessage(mode: GameMode) = when (mode) {
 }
 
 @Composable
-private fun TopBar(match: CarromMatch, mode: GameMode, ai: AiLevel?, myName: String, @Suppress("UNUSED_PARAMETER") tick: Long) {
+private fun TopBar(match: CarromMatch, mode: GameMode, ai: AiLevel?, myName: String, avatar: Int, @Suppress("UNUSED_PARAMETER") tick: Long) {
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        PlayerCard(match, mode, Player.ONE, myName, listOf(Color(0xFF3FA7D6), Color(0xFF1B4F8A)), Modifier.weight(1f), isAi = false)
+        PlayerCard(match, mode, Player.ONE, myName, Avatars.colors(avatar), Modifier.weight(1f), isAi = false)
         Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.width(72.dp)) {
             Text(mode.title.uppercase(), color = Palette.GoldLight, fontWeight = FontWeight.Black, fontSize = 11.sp, letterSpacing = 1.sp, maxLines = 1)
             Text(

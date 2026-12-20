@@ -46,7 +46,8 @@ import com.aditya.carromlegends.save.SaveManager
 
 /** Strikers and boards: preview, buy with coins once the level is reached, and equip. */
 @Composable
-fun CollectionScreen(save: SaveManager, onBack: () -> Unit) {
+fun CollectionScreen(save: SaveManager, shopMode: Boolean = false, onBack: () -> Unit) {
+    val fx = LocalFx.current
     BackHandler(onBack = onBack)
     val audio = LocalAudio.current
     var tab by remember { mutableStateOf(0) }
@@ -60,7 +61,7 @@ fun CollectionScreen(save: SaveManager, onBack: () -> Unit) {
 
     fun say(r: ShopResult, ok: String) {
         message = when (r) {
-            is ShopResult.Ok -> { if (ok.startsWith("Bought")) audio?.play(Sfx.UNLOCK); ok }
+            is ShopResult.Ok -> { if (ok.startsWith("Bought")) fx?.unlock(ok.removePrefix("Bought ").removeSuffix("!")); ok }
             is ShopResult.LevelTooLow -> "Reach level ${r.needed} to unlock this."
             ShopResult.NotEnoughCoins -> "Not enough coins yet. Win matches and claim daily rewards."
             ShopResult.AlreadyOwned -> "You already own this."
@@ -73,7 +74,7 @@ fun CollectionScreen(save: SaveManager, onBack: () -> Unit) {
         Column(Modifier.fillMaxSize().padding(horizontal = 14.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text("‹", color = Palette.GoldLight, fontSize = 34.sp, modifier = Modifier.clickable(onClick = onBack).padding(end = 12.dp))
-                Text("Collection", color = Palette.GoldLight, fontSize = 26.sp, fontWeight = FontWeight.Black, modifier = Modifier.weight(1f))
+                Text(if (shopMode) "Shop" else "Collection", color = Palette.GoldLight, fontSize = 26.sp, fontWeight = FontWeight.Black, modifier = Modifier.weight(1f))
                 Text("Lv $level   ${d.coins} coins", color = Palette.Gold, fontSize = 15.sp, fontWeight = FontWeight.Bold)
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -87,13 +88,14 @@ fun CollectionScreen(save: SaveManager, onBack: () -> Unit) {
                 }
             }
             if (message.isNotEmpty()) Text(message, color = Palette.Teal, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+            if (shopMode) Text("Items you do not own yet. Coins are earned by playing; nothing here costs real money.", color = Palette.TextSoft, fontSize = 12.sp)
             Column(Modifier.weight(1f).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 if (tab == 0) {
-                    for (def in Catalog.strikers) StrikerRow(def, d.ownedStrikers, d.equippedStriker, level, time,
+                    for (def in Catalog.strikers.filter { !shopMode || it.id !in d.ownedStrikers }) StrikerRow(def, d.ownedStrikers, d.equippedStriker, level, time,
                         onBuy = { say(save.buyStriker(def.id), "Bought ${def.name}!") },
                         onEquip = { say(save.equipStriker(def.id), "${def.name} equipped.") })
                 } else {
-                    for (def in Catalog.boards) BoardRow(def, d.ownedBoards, d.equippedBoard, level,
+                    for (def in Catalog.boards.filter { !shopMode || it.id !in d.ownedBoards }) BoardRow(def, d.ownedBoards, d.equippedBoard, level,
                         onBuy = { say(save.buyBoard(def.id), "Bought ${def.name}!") },
                         onEquip = { say(save.equipBoard(def.id), "${def.name} equipped.") })
                 }
