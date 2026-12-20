@@ -1,8 +1,17 @@
 <?xml version="1.0" encoding="utf-8"?>
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
-    <path android:fillColor="#F2D8A7" android:pathData="M30,30h48v48h-48z"/>
-    <path android:fillColor="#C0392B" android:pathData="M54,54m-9,0a9,9 0,1 1,18 0a9,9 0,1 1,-18 0"/>
-    <path android:fillColor="#FFFFFF" android:pathData="M42,42m-5,0a5,5 0,1 1,10 0a5,5 0,1 1,-10 0"/>
-    <path android:fillColor="#1B1B1B" android:pathData="M66,66m-5,0a5,5 0,1 1,10 0a5,5 0,1 1,-10 0"/>
+    <!-- board corner: wooden square with gold trim -->
+    <path android:fillColor="#B9761A" android:pathData="M27,27h54v54h-54z"/>
+    <path android:fillColor="#E1BC82" android:pathData="M30,30h48v48h-48z"/>
+    <!-- pocket -->
+    <path android:fillColor="#1B0F08" android:pathData="M30,30m-8,0a8,8 0,1 1,16 0a8,8 0,1 1,-16 0"/>
+    <!-- queen and coins -->
+    <path android:fillColor="#C0281C" android:pathData="M58,52m-8,0a8,8 0,1 1,16 0a8,8 0,1 1,-16 0"/>
+    <path android:fillColor="#FFFFFF" android:pathData="M46,60m-6,0a6,6 0,1 1,12 0a6,6 0,1 1,-12 0"/>
+    <path android:fillColor="#1B1B1B" android:pathData="M68,62m-6,0a6,6 0,1 1,12 0a6,6 0,1 1,-12 0"/>
+    <!-- gold striker -->
+    <path android:fillColor="#8A3E0A" android:pathData="M54,72m-10,0a10,10 0,1 1,20 0a10,10 0,1 1,-20 0"/>
+    <path android:fillColor="#F6BD3C" android:pathData="M54,72m-8.5,0a8.5,8.5 0,1 1,17 0a8.5,8.5 0,1 1,-17 0"/>
+    <path android:fillColor="#FFE9A8" android:pathData="M54,72m-3,0a3,3 0,1 1,6 0a3,3 0,1 1,-6 0"/>
 </vector>

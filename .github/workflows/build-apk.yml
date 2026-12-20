@@ -12,6 +12,11 @@ permissions:
 jobs:
   build:
     runs-on: ubuntu-latest
+    env:
+      KEYSTORE_B64: ${{ secrets.KEYSTORE_B64 }}
+      KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+      KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+      KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
@@ -38,10 +43,21 @@ jobs:
           name: test-report
           path: app/build/reports/tests/testDebugUnitTest
           if-no-files-found: ignore
-      - name: Build installable APK
-        run: gradle --no-daemon :app:assembleRelease --stacktrace
-      - name: Name the APK
-        run: cp app/build/outputs/apk/release/app-release.apk CarromLegends.apk
+      - name: Prepare signing key (only if secrets are set)
+        run: |
+          if [ -n "$KEYSTORE_B64" ]; then
+            echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/upload.jks"
+            echo "KEYSTORE_FILE=$RUNNER_TEMP/upload.jks" >> "$GITHUB_ENV"
+            echo "SIGNED=release" >> "$GITHUB_ENV"
+          else
+            echo "SIGNED=debug-key" >> "$GITHUB_ENV"
+          fi
+      - name: Build APK and App Bundle
+        run: gradle --no-daemon :app:assembleRelease :app:bundleRelease --stacktrace
+      - name: Name the files
+        run: |
+          cp app/build/outputs/apk/release/app-release.apk CarromLegends.apk
+          cp app/build/outputs/bundle/release/app-release.aab "CarromLegends-$SIGNED.aab"
       - uses: actions/upload-artifact@v4
         with:
           name: CarromLegends-APK
@@ -52,5 +68,7 @@ jobs:
         with:
           tag_name: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || format('build-{0}', github.run_number) }}
           name: Carrom Legends build ${{ github.run_number }}
-          files: CarromLegends.apk
+          files: |
+            CarromLegends.apk
+            CarromLegends-*.aab
           generate_release_notes: true
