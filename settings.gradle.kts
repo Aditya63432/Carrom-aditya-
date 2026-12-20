@@ -12,5 +12,5 @@ dependencyResolutionManagement {
         mavenCentral()
     }
 }
-rootProject.name = "CarromAdityaTest"
+rootProject.name = "CarromLegends"
 include(":app")

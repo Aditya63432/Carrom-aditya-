@@ -1,0 +1,295 @@
+package com.aditya.carromlegends.game
+
+import com.aditya.carromlegends.physics.Body
+import com.aditya.carromlegends.physics.BodyKind
+import com.aditya.carromlegends.physics.BoardLayout
+import com.aditya.carromlegends.physics.PhysicsConfig
+import com.aditya.carromlegends.physics.PhysicsEvent
+import com.aditya.carromlegends.physics.PhysicsWorld
+import kotlin.math.atan2
+import kotlin.math.cos
+import kotlin.math.hypot
+import kotlin.math.sin
+
+enum class Player(val coinKind: BodyKind, val label: String) {
+    ONE(BodyKind.WHITE, "Player 1"),
+    TWO(BodyKind.BLACK, "Player 2");
+
+    val other: Player get() = if (this == ONE) TWO else ONE
+}
+
+enum class Phase { AIMING, SIMULATING, GAME_OVER }
+
+/** What the rules concluded after a shot came to rest. The UI shows [message]. */
+data class ShotResult(
+    val shooter: Player,
+    val pocketedOwn: Int,
+    val pocketedOpponent: Int,
+    val queenPocketed: Boolean,
+    val foul: Boolean,
+    val message: String,
+)
+
+/**
+ * One local two-player match. It owns the physics world and applies the rules.
+ *
+ * Phase 1 rules (the full queen-cover and foul rules arrive in Phase 2):
+ *  - Player 1 plays white, Player 2 plays black. Player 1 sits at the bottom of the screen.
+ *  - Pocketing your own coin scores 1 and gives another turn. The queen scores 3 and also gives another turn.
+ *  - Pocketing an opponent coin scores 1 for the opponent and ends your turn.
+ *  - Pocketing the striker is a foul: the turn passes, and one of your earlier coins returns to the centre.
+ *  - You win by pocketing all nine of your coins.
+ */
+class CarromMatch(val config: PhysicsConfig = PhysicsConfig()) {
+    val world = PhysicsWorld(config)
+
+    var phase: Phase = Phase.AIMING
+        private set
+    var current: Player = Player.ONE
+        private set
+    var winner: Player? = null
+        private set
+    var lastResult: ShotResult? = null
+        private set
+    var shotCount: Int = 0
+        private set
+
+    private val scores = IntArray(2)
+    /** How many coins of each colour each player has pocketed (own colour only), used to return coins after a foul. */
+    private val ownPocketed = IntArray(2)
+
+    var striker: Body? = null
+        private set
+    var strikerX: Double = 0.0
+        private set
+
+    private var accumulator = 0.0
+    private var shotTime = 0.0
+    private val shotEvents = ArrayList<PhysicsEvent>()
+    private val pending = ArrayList<PhysicsEvent>()
+
+    init {
+        restart()
+    }
+
+    fun score(p: Player): Int = scores[p.ordinal]
+
+    fun coinsLeft(p: Player): Int = world.bodies.count { it.active && it.kind == p.coinKind }
+
+    fun queenOnBoard(): Boolean = world.bodies.any { it.active && it.kind == BodyKind.QUEEN }
+
+    fun restart() {
+        world.clear()
+        for (c in BoardLayout.initialCoins(config)) world.addBody(c.kind, c.x, c.y)
+        scores.fill(0)
+        ownPocketed.fill(0)
+        current = Player.ONE
+        winner = null
+        lastResult = null
+        shotCount = 0
+        accumulator = 0.0
+        shotTime = 0.0
+        shotEvents.clear()
+        pending.clear()
+        phase = Phase.AIMING
+        strikerX = 0.0
+        spawnStriker()
+    }
+
+    private fun baselineY(p: Player): Double = BoardLayout.baselineY(config, bottom = p == Player.ONE)
+
+    private fun spawnStriker() {
+        striker?.let { world.remove(it) }
+        striker = world.addBody(BodyKind.STRIKER, strikerX, baselineY(current))
+    }
+
+    /** True if the striker can legally sit at [x] on the current baseline. */
+    fun canPlaceStriker(x: Double): Boolean {
+        if (phase != Phase.AIMING) return false
+        if (x < -config.baselineHalfLength - 1e-9 || x > config.baselineHalfLength + 1e-9) return false
+        return !world.overlapsAny(x, baselineY(current), config.strikerRadius, ignore = striker)
+    }
+
+    /** Moves the striker along the baseline. Returns false (and leaves it where it was) if the spot is blocked. */
+    fun placeStriker(x: Double): Boolean {
+        val clamped = x.coerceIn(-config.baselineHalfLength, config.baselineHalfLength)
+        if (phase != Phase.AIMING) return false
+        val s = striker ?: return false
+        strikerX = clamped
+        s.x = clamped
+        s.y = baselineY(current)
+        return !world.overlapsAny(clamped, s.y, config.strikerRadius, ignore = s)
+    }
+
+    fun strikerBlocked(): Boolean {
+        val s = striker ?: return true
+        return world.overlapsAny(s.x, s.y, s.radius, ignore = s)
+    }
+
+    /**
+     * Fires the striker. [angleRad] is the direction in board coordinates (0 = right, pi/2 = up the screen)
+     * and [power] runs from 0 to 1. Returns false if the shot is not allowed right now.
+     */
+    fun shoot(angleRad: Double, power: Double): Boolean {
+        if (phase != Phase.AIMING) return false
+        if (power.isNaN() || angleRad.isNaN() || power < config.minShotPower) return false
+        val s = striker ?: return false
+        if (strikerBlocked()) return false
+        val p = power.coerceIn(0.0, 1.0)
+        s.vx = cos(angleRad) * p * config.maxShotSpeed
+        s.vy = sin(angleRad) * p * config.maxShotSpeed
+        phase = Phase.SIMULATING
+        shotTime = 0.0
+        accumulator = 0.0
+        shotEvents.clear()
+        shotCount++
+        return true
+    }
+
+    /** Convenience for the UI: aim from the striker towards ([tx], [ty]). */
+    fun angleTo(tx: Double, ty: Double): Double {
+        val s = striker ?: return 0.0
+        return atan2(ty - s.y, tx - s.x)
+    }
+
+    /**
+     * Advances the game by [dtSeconds] of real time using fixed physics steps.
+     * Returns the physics events that happened (for sound and effects).
+     */
+    fun update(dtSeconds: Double): List<PhysicsEvent> {
+        if (phase != Phase.SIMULATING) return emptyList()
+        accumulator += dtSeconds.coerceIn(0.0, 0.1)
+        val out = ArrayList<PhysicsEvent>()
+        while (accumulator >= config.fixedStep && phase == Phase.SIMULATING) {
+            world.step(config.fixedStep)
+            accumulator -= config.fixedStep
+            shotTime += config.fixedStep
+            val ev = world.drainEvents()
+            out.addAll(ev)
+            shotEvents.addAll(ev)
+            if (world.isSettled()) {
+                resolveShot()
+            } else if (shotTime > config.maxShotSeconds) {
+                world.stopAll()
+                resolveShot()
+            }
+        }
+        return out
+    }
+
+    private fun resolveShot() {
+        val shooter = current
+        val me = shooter.coinKind
+        val opp = shooter.other.coinKind
+        var own = 0
+        var opponent = 0
+        var queen = false
+        var foul = false
+        for (e in shotEvents) {
+            if (e !is PhysicsEvent.Pocketed) continue
+            when (e.body.kind) {
+                BodyKind.STRIKER -> foul = true
+                BodyKind.QUEEN -> queen = true
+                me -> own++
+                opp -> opponent++
+                else -> Unit
+            }
+        }
+        shotEvents.clear()
+
+        scores[shooter.ordinal] += own + (if (queen) 3 else 0)
+        scores[shooter.other.ordinal] += opponent
+        ownPocketed[shooter.ordinal] += own
+
+        var returned = false
+        if (foul) returned = returnCoinFor(shooter)
+
+        // The striker is always taken off the board and placed again for whoever plays next.
+        striker?.let { world.remove(it) }
+        striker = null
+
+        val keepTurn = !foul && opponent == 0 && (own > 0 || queen)
+        val next = if (keepTurn) shooter else shooter.other
+
+        val msg = buildString {
+            if (foul) append("Foul: striker pocketed.${if (returned) " One coin goes back to the centre." else ""} ")
+            if (queen) append("Queen pocketed (+3). ")
+            if (own > 0) append("$own own coin${if (own > 1) "s" else ""} pocketed. ")
+            if (opponent > 0) append("$opponent opponent coin${if (opponent > 1) "s" else ""} pocketed (point to ${shooter.other.label}). ")
+            if (!foul && own == 0 && opponent == 0 && !queen) append("No coin pocketed. ")
+            append(if (keepTurn) "${shooter.label} plays again." else "${next.label}'s turn.")
+        }.trim()
+        lastResult = ShotResult(shooter, own, opponent, queen, foul, msg)
+
+        val won = when {
+            coinsLeft(Player.ONE) == 0 -> Player.ONE
+            coinsLeft(Player.TWO) == 0 -> Player.TWO
+            else -> null
+        }
+        if (won != null) {
+            winner = won
+            phase = Phase.GAME_OVER
+            lastResult = lastResult?.copy(message = "${won.label} wins by pocketing all nine coins.")
+            return
+        }
+        current = next
+        strikerX = 0.0
+        spawnStriker()
+        // If the centre of the baseline is blocked, slide to the nearest free spot.
+        if (strikerBlocked()) findFreeBaselineSpot()
+        phase = Phase.AIMING
+    }
+
+    private fun findFreeBaselineSpot() {
+        val s = striker ?: return
+        val steps = 84
+        for (i in 0..steps) {
+            val off = i * 0.5
+            for (sign in intArrayOf(1, -1)) {
+                val x = off * sign
+                if (x < -config.baselineHalfLength || x > config.baselineHalfLength) continue
+                if (!world.overlapsAny(x, s.y, s.radius, ignore = s)) {
+                    placeStriker(x)
+                    return
+                }
+            }
+        }
+    }
+
+    /** Foul penalty: one coin the player pocketed earlier goes back to the centre. Returns true if one returned. */
+    private fun returnCoinFor(p: Player): Boolean {
+        val idx = p.ordinal
+        if (ownPocketed[idx] <= 0) return false
+        val coin = world.bodies.firstOrNull { !it.active && it.kind == p.coinKind } ?: return false
+        val spot = findFreeSpotNearCentre(coin.radius) ?: return false
+        coin.x = spot.first
+        coin.y = spot.second
+        coin.vx = 0.0
+        coin.vy = 0.0
+        coin.active = true
+        ownPocketed[idx]--
+        scores[idx] = (scores[idx] - 1).coerceAtLeast(0)
+        return true
+    }
+
+    /** Searches outward from the centre in small steps for a place where a coin fits without touching anything. */
+    fun findFreeSpotNearCentre(radius: Double): Pair<Double, Double>? {
+        val step = radius
+        var ring = 0
+        while (ring < 20) {
+            if (ring == 0) {
+                if (!world.overlapsAny(0.0, 0.0, radius, ignore = striker)) return 0.0 to 0.0
+            } else {
+                val n = 6 * ring
+                for (k in 0 until n) {
+                    val a = 2 * Math.PI * k / n
+                    val x = hypot(ring * step, 0.0) * cos(a)
+                    val y = ring * step * sin(a)
+                    if (!world.overlapsAny(x, y, radius, ignore = striker)) return x to y
+                }
+            }
+            ring++
+        }
+        return null
+    }
+}
