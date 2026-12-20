@@ -104,7 +104,7 @@ class EconomyTest {
         var t = T0
         for (day in 1..8) {
             val r = DailyRewards.claimLogin(d, t) as ClaimResult.Ok
-            assertEquals(day, r.streak.let { if (day <= 7) it else it + 7 })
+            assertEquals(day, r.streak)
             assertEquals(cfg.loginRewards[(day - 1) % 7], r.coins)
             d = r.data
             t += 25 * H
