@@ -128,7 +128,7 @@ fun MenuScreen(save: SaveManager, onNavigate: (String) -> Unit, onPlay: (GameMod
                 for (t in r) SmallCard(t, Modifier.weight(1f))
                 if (r.size == 1) Spacer(Modifier.weight(1f))
             }
-            Text("Version 0.5.0", color = Color(0x88FFFFFF), fontSize = 11.sp, modifier = Modifier.align(Alignment.CenterHorizontally).padding(top = 4.dp, bottom = 8.dp))
+            Text("Version 0.6.0", color = Color(0x88FFFFFF), fontSize = 11.sp, modifier = Modifier.align(Alignment.CenterHorizontally).padding(top = 4.dp, bottom = 8.dp))
         }
         val c = choosing
         if (c != null) OpponentDialog(c, onPick = { lvl -> choosing = null; onPlay(c, lvl) }, onDismiss = { choosing = null })
