@@ -92,6 +92,9 @@ data class AchievementView(val def: AchievementDef, val progress: Int, val claim
 }
 
 object Achievements {
+    /** Extra gems for the bigger achievements. */
+    val gemRewards = mapOf("wins_10" to 2L, "wins_50" to 5L, "streak_7" to 5L, "cup_1" to 3L, "level_10" to 3L, "level_25" to 10L)
+
     val all: List<AchievementDef> = listOf(
         AchievementDef("first_win", "First Victory", "Win your first match", 1, 100, 30) { it.stats.matchesWon },
         AchievementDef("wins_10", "Rising Player", "Win 10 matches", 10, 300, 60) { it.stats.matchesWon },
@@ -116,7 +119,7 @@ object Achievements {
         if (!v.done || v.claimed) return null
         val now = DailyRewards.effectiveNow(d, deviceNowMs)
         val r = Economy.earn(d, v.def.coins, "Achievement: ${v.def.title}", "${Economy.ONCE_PREFIX}ach:$id", now) as? TxResult.Ok ?: return null
-        val withClaim = r.data.copy(claimedAchievements = r.data.claimedAchievements + id)
+        val withClaim = Gems.earn(r.data.copy(claimedAchievements = r.data.claimedAchievements + id), gemRewards[id] ?: 0L, "ach:$id")
         return GameProgress.addXp(withClaim, v.def.xp, now).first to v.def.coins
     }
 

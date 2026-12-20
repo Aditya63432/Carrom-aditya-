@@ -10,6 +10,8 @@ import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import com.aditya.carromlegends.catalog.Catalog
+import com.aditya.carromlegends.catalog.PuckDef
 import com.aditya.carromlegends.catalog.BoardDeco
 import com.aditya.carromlegends.catalog.BoardDef
 import com.aditya.carromlegends.catalog.StrikerDef
@@ -70,7 +72,7 @@ class BoardArt(t: BoardTransform, boardSize: Double) {
 /** [time] is in seconds and only drives small animations such as the striker glow. */
 fun DrawScope.drawCarrom(
     match: CarromMatch, t: BoardTransform, art: BoardArt, aim: AimState?, time: Double,
-    board: BoardDef, striker: StrikerDef,
+    board: BoardDef, striker: StrikerDef, preview: List<com.aditya.carromlegends.game.PreviewPath>? = null, puck: PuckDef = Catalog.puck("classic"),
 ) {
     val frameC = Color(board.frame)
     val trim = Color(board.trim1)
@@ -168,30 +170,39 @@ fun DrawScope.drawCarrom(
     }
 
     for (b in match.world.bodies) {
-        if (b.active && b.kind != BodyKind.STRIKER) drawCoin(b, t)
+        if (b.active && b.kind != BodyKind.STRIKER) drawCoin(b, t, puck)
     }
 
     val s = match.striker
     if (s != null && s.active) {
         val canAim = match.phase == Phase.AIMING
-        if (canAim && aim != null) drawAim(match, t, s, aim)
+        if (canAim && aim != null) drawAim(match, t, s, aim, preview)
         drawStriker(s, t, striker, blocked = canAim && match.strikerBlocked(), glow = canAim, time = time)
     }
 }
 
-private fun DrawScope.drawCoin(b: Body, t: BoardTransform) {
-    val c = Offset(t.px(b.x), t.py(b.y))
-    val r = t.len(b.radius)
-    val (hi, lo, edge) = when (b.kind) {
-        BodyKind.WHITE -> Triple(Color(0xFFFFFFFF), Color(0xFFE2D8C4), Color(0xFFA89C84))
-        BodyKind.BLACK -> Triple(Color(0xFF4A4642), Color(0xFF161412), Color(0xFF000000))
+private fun DrawScope.drawCoin(b: Body, t: BoardTransform, puck: PuckDef) = drawCoinArt(b.kind, Offset(t.px(b.x), t.py(b.y)), t.len(b.radius), puck)
+
+/** One coin with lighting. Used on the board and in previews. */
+fun DrawScope.drawCoinArt(kind: BodyKind, c: Offset, r: Float, puck: PuckDef) {
+    val (hi, lo, edge) = when (kind) {
+        BodyKind.WHITE -> Triple(Color(puck.whiteHi), Color(puck.whiteLo), Color(puck.whiteEdge))
+        BodyKind.BLACK -> Triple(Color(puck.blackHi), Color(puck.blackLo), Color(puck.blackEdge))
         else -> Triple(Color(0xFFFF7A66), Color(0xFFC0281C), Color(0xFF7B160E))
     }
-    drawCircle(Color(0x55000000), r, c + Offset(r * 0.14f, r * 0.2f))
-    drawCircle(Brush.radialGradient(listOf(hi, lo), c - Offset(r * 0.3f, r * 0.3f), r * 1.4f), r, c)
-    drawCircle(edge, r, c, style = Stroke(r * 0.1f))
-    drawCircle(edge.copy(alpha = 0.5f), r * 0.58f, c, style = Stroke(r * 0.07f))
-    drawCircle(Color.White.copy(alpha = if (b.kind == BodyKind.BLACK) 0.18f else 0.45f), r * 0.2f, c - Offset(r * 0.4f, r * 0.4f))
+    // contact shadow and soft ambient shadow
+    drawCircle(Color(0x33000000), r * 1.12f, c + Offset(r * 0.18f, r * 0.26f))
+    drawCircle(Color(0x66000000), r, c + Offset(r * 0.1f, r * 0.16f))
+    // body with a lit top-left and dark bottom-right
+    drawCircle(Brush.radialGradient(listOf(hi, lo), c - Offset(r * 0.35f, r * 0.35f), r * 1.5f), r, c)
+    // raised rim, then an inner groove
+    drawCircle(edge, r, c, style = Stroke(r * 0.12f))
+    drawCircle(Color.White.copy(alpha = 0.22f), r * 0.9f, c, style = Stroke(r * 0.05f))
+    drawCircle(edge.copy(alpha = 0.7f), r * 0.6f, c, style = Stroke(r * 0.07f))
+    drawCircle(Color.Black.copy(alpha = 0.12f), r * 0.52f, c + Offset(r * 0.03f, r * 0.04f))
+    drawCircle(Brush.radialGradient(listOf(hi.copy(alpha = 0.9f), lo.copy(alpha = 0f)), c - Offset(r * 0.1f, r * 0.1f), r * 0.55f), r * 0.5f, c)
+    // specular highlight
+    drawCircle(Color.White.copy(alpha = if (kind == BodyKind.BLACK) 0.28f else 0.6f), r * 0.17f, c - Offset(r * 0.42f, r * 0.45f))
 }
 
 private fun lighten(c: Color): Color = Color(
@@ -343,7 +354,7 @@ private fun DrawScope.dots(from: Offset, to: Offset, color: Color, dot: Float, g
     }
 }
 
-private fun DrawScope.drawAim(match: CarromMatch, t: BoardTransform, s: Body, aim: AimState) {
+private fun DrawScope.drawAim(match: CarromMatch, t: BoardTransform, s: Body, aim: AimState, preview: List<com.aditya.carromlegends.game.PreviewPath>?) {
     val dx = cos(aim.angle)
     val dy = sin(aim.angle)
     val dot = t.len(0.28).coerceAtLeast(2f)
@@ -352,7 +363,6 @@ private fun DrawScope.drawAim(match: CarromMatch, t: BoardTransform, s: Body, ai
 
     // power arrow in front of the striker: longer and redder with more power
     val arrowLen = s.radius + 3.0 + aim.power * 12.0
-    val from = Offset(t.px(s.x), t.py(s.y))
     val tip = Offset(t.px(s.x + dx * arrowLen), t.py(s.y + dy * arrowLen))
     val p = aim.power.toFloat()
     val col = Color(1f, (0.85f - 0.55f * p).coerceIn(0f, 1f), 0.15f)
@@ -368,44 +378,29 @@ private fun DrawScope.drawAim(match: CarromMatch, t: BoardTransform, s: Body, ai
     }
     drawPath(h, col)
 
-    // trajectory: dotted line to the first contact, one wall bounce at most, then the predicted split of the hit
-    var sx = s.x
-    var sy = s.y
-    var ddx = dx
-    var ddy = dy
-    var hit = match.world.firstContact(sx, sy, ddx, ddy, s.radius, ignore = s)
-    dots(tip, Offset(t.px(hit.x), t.py(hit.y)), white, dot, gap)
-    if (hit.body == null) {
-        // bounce off the wall and look once more
-        val lim = match.config.half - s.radius
-        if (kotlin.math.abs(hit.x) >= lim - 1e-6) ddx = -ddx
-        if (kotlin.math.abs(hit.y) >= lim - 1e-6) ddy = -ddy
-        sx = hit.x; sy = hit.y
-        val hit2 = match.world.firstContact(sx, sy, ddx, ddy, s.radius, ignore = s)
-        dots(Offset(t.px(sx), t.py(sy)), Offset(t.px(hit2.x), t.py(hit2.y)), white.copy(alpha = 0.55f), dot, gap)
-        hit = hit2
-        sx = hit2.x; sy = hit2.y
-    }
-    val end = Offset(t.px(hit.x), t.py(hit.y))
-    drawCircle(white, t.len(s.radius), end, style = Stroke(t.len(0.2).coerceAtLeast(1.5f)))
-    val target = hit.body
-    if (target != null) {
-        // After impact the coin leaves along the line between the centres, the striker slides off at right angles to it.
-        val nx = target.x - hit.x
-        val ny = target.y - hit.y
-        val nl = hypot(nx, ny)
-        if (nl > 1e-6) {
-            val ux = nx / nl
-            val uy = ny / nl
-            val cFrom = Offset(t.px(target.x), t.py(target.y))
-            dots(cFrom, Offset(t.px(target.x + ux * 9.0), t.py(target.y + uy * 9.0)), Color(0xFFFFD36B), dot, gap)
-            val dotp = ddx * ux + ddy * uy
-            val tx = ddx - dotp * ux
-            val ty = ddy - dotp * uy
-            val tl = hypot(tx, ty)
-            if (tl > 0.05) {
-                dots(end, Offset(t.px(hit.x + tx / tl * 6.0), t.py(hit.y + ty / tl * 6.0)), white.copy(alpha = 0.5f), dot, gap)
+    // Predicted paths come from the real physics engine (a copy of the board is played forward for under a second).
+    if (preview != null) {
+        for (path in preview) {
+            val pts = path.points
+            val colr = if (path.isStriker) white else Color(0xFFFFD36B)
+            var carried = 0f
+            for (k in 1 until pts.size) {
+                val a = Offset(t.px(pts[k - 1].first), t.py(pts[k - 1].second))
+                val b = Offset(t.px(pts[k].first), t.py(pts[k].second))
+                val d = hypot(b.x - a.x, b.y - a.y)
+                if (d < 0.5f) continue
+                var pos = carried
+                while (pos < d) {
+                    val f = pos / d
+                    val fade = 1f - 0.7f * (k.toFloat() / pts.size)
+                    drawCircle(colr.copy(alpha = 0.9f * fade), dot, Offset(a.x + (b.x - a.x) * f, a.y + (b.y - a.y) * f))
+                    pos += gap
+                }
+                carried = pos - d
             }
+            val last = pts.last()
+            if (path.isStriker) drawCircle(white.copy(alpha = 0.7f), t.len(s.radius), Offset(t.px(last.first), t.py(last.second)), style = Stroke(t.len(0.2).coerceAtLeast(1.5f)))
+            if (path.pocketed) drawCircle(Palette.Teal, t.len(1.2), Offset(t.px(last.first), t.py(last.second)), style = Stroke(t.len(0.3).coerceAtLeast(2f)))
         }
     }
 }

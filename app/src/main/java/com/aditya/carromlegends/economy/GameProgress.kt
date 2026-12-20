@@ -5,7 +5,10 @@ import com.aditya.carromlegends.game.GameMode
 import com.aditya.carromlegends.save.MatchOutcome
 import com.aditya.carromlegends.save.SaveData
 
-data class MatchReward(val coins: Long, val xp: Long, val levelsGained: List<Int>, val levelUpCoins: Long, val unlocked: List<String>) {
+data class MatchReward(
+    val coins: Long, val xp: Long, val levelsGained: List<Int>, val levelUpCoins: Long, val unlocked: List<String>,
+    val chest: ChestReward? = null,
+) {
     companion object { val NONE = MatchReward(0, 0, emptyList(), 0, emptyList()) }
 }
 
@@ -28,6 +31,8 @@ object GameProgress {
         d = d.copy(ownedStrikers = d.ownedStrikers + free, ownedBoards = d.ownedBoards + freeB)
         if (d.equippedStriker !in d.ownedStrikers) d = d.copy(equippedStriker = Catalog.strikers[0].id)
         if (d.equippedBoard !in d.ownedBoards) d = d.copy(equippedBoard = Catalog.boards[0].id)
+        d = d.copy(ownedCosmetics = d.ownedCosmetics + "puck:classic")
+        if (d.equippedPuck.isEmpty() || "puck:${d.equippedPuck}" !in d.ownedCosmetics) d = d.copy(equippedPuck = "classic")
         return DailyRewards.touch(d, nowUtcMs)
     }
 
@@ -81,8 +86,12 @@ object GameProgress {
             val r = Economy.earn(d, coins, "Match reward", marker, nowUtcMs, cfg)
             if (r is TxResult.Ok) d = r.data
         }
+        var chest: ChestReward? = null
+        if (o.humanWon == true && o.vsComputer && o.mode != GameMode.PRACTICE) {
+            Chests.open(d, o.matchId, Chests.tierFor(o.aiLevel), nowUtcMs)?.let { d = it.first; chest = it.second }
+        }
         val (d2, xr) = addXp(d, matchXp(o, cfg), nowUtcMs, cfg, pc)
-        return d2 to xr.copy(coins = coins)
+        return d2 to xr.copy(coins = coins, chest = chest)
     }
 
     fun buyStriker(d: SaveData, id: String, nowUtcMs: Long, cfg: EconomyConfig = EconomyConfig()): ShopResult {
@@ -108,6 +117,27 @@ object GameProgress {
             TxResult.Invalid -> ShopResult.Unknown
         }
     }
+
+    fun buyPuck(d: SaveData, id: String, nowUtcMs: Long, cfg: EconomyConfig = EconomyConfig()): ShopResult {
+        val def = Catalog.findPuck(id) ?: return ShopResult.Unknown
+        if ("puck:$id" in d.ownedCosmetics) return ShopResult.AlreadyOwned
+        if (level(d) < def.unlockLevel) return ShopResult.LevelTooLow(def.unlockLevel)
+        if (def.gemPrice > 0) {
+            val g = Gems.spend(d, def.gemPrice, "buy:puck:$id") ?: return ShopResult.NotEnoughCoins
+            return ShopResult.Ok(g.copy(ownedCosmetics = g.ownedCosmetics + "puck:$id"))
+        }
+        return when (val r = Economy.spend(d, def.price, "Bought ${def.name} coins", "buy:puck:$id", nowUtcMs, cfg)) {
+            is TxResult.Ok -> ShopResult.Ok(r.data.copy(ownedCosmetics = r.data.ownedCosmetics + "puck:$id"))
+            TxResult.Insufficient -> ShopResult.NotEnoughCoins
+            TxResult.Duplicate -> ShopResult.AlreadyOwned
+            TxResult.Invalid -> ShopResult.Unknown
+        }
+    }
+
+    fun equipPuck(d: SaveData, id: String): ShopResult =
+        if (Catalog.findPuck(id) == null) ShopResult.Unknown
+        else if ("puck:$id" !in d.ownedCosmetics) ShopResult.NotOwned
+        else ShopResult.Ok(d.copy(equippedPuck = id))
 
     fun equipStriker(d: SaveData, id: String): ShopResult =
         if (Catalog.findStriker(id) == null) ShopResult.Unknown

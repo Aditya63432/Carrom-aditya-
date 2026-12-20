@@ -42,6 +42,9 @@ data class GameRules(
 )
 
 /** What the rules concluded after a shot came to rest. The UI shows [message]. */
+/** A predicted path of one body, in board cm. [pocketed] = it ends in a pocket. */
+class PreviewPath(val kind: com.aditya.carromlegends.physics.BodyKind, val isStriker: Boolean, val points: List<Pair<Double, Double>>, val pocketed: Boolean)
+
 data class ShotResult(
     val shooter: Player,
     val pocketedOwn: Int,
@@ -182,6 +185,43 @@ class CarromMatch(
         shotEvents.clear()
         shotCount++
         return true
+    }
+
+    /**
+     * Runs the shot on a copy of the real physics for [seconds] and returns where each moving body goes.
+     * This is the real engine, not a drawing trick, so the guide shows what will actually happen.
+     */
+    fun previewShot(angleRad: Double, power: Double, seconds: Double = 0.9): List<PreviewPath> {
+        val s = striker ?: return emptyList()
+        if (phase != Phase.AIMING || power < config.minShotPower || angleRad.isNaN()) return emptyList()
+        val active = world.bodies.filter { it.active }
+        val idx = active.indexOf(s)
+        if (idx < 0) return emptyList()
+        val copy = world.copyOf()
+        val bs = copy.bodies
+        if (idx !in bs.indices) return emptyList()
+        val p = power.coerceIn(0.0, 1.0)
+        val sp = p * config.maxShotSpeed * (if (current == Player.ONE) playerOneSpeedScale else 1.0)
+        bs[idx].vx = cos(angleRad) * sp
+        bs[idx].vy = sin(angleRad) * sp
+        val paths = bs.map { ArrayList<Pair<Double, Double>>().also { l -> l.add(it.x to it.y) } }
+        var t = 0.0
+        var next = 0.02
+        while (t < seconds) {
+            copy.step(config.fixedStep)
+            t += config.fixedStep
+            if (t >= next) {
+                next += 0.02
+                for (i in bs.indices) if (bs[i].active) paths[i].add(bs[i].x to bs[i].y)
+            }
+        }
+        val out = ArrayList<PreviewPath>()
+        for (i in bs.indices) {
+            val pts = paths[i]
+            val moved = pts.size > 1 && (Math.hypot(pts.last().first - pts[0].first, pts.last().second - pts[0].second) > 0.8)
+            if (moved) out.add(PreviewPath(bs[i].kind, i == idx, pts, !bs[i].active))
+        }
+        return out
     }
 
     /** Convenience for the UI: aim from the striker towards ([tx], [ty]). */

@@ -68,6 +68,9 @@ fun MenuScreen(save: SaveManager, onNavigate: (String) -> Unit, onPlay: (GameMod
     val loginReady = DailyRewards.loginStatus(d, now).available
     val shotReady = DailyRewards.freeShotStatus(d, now).available
     val missionsReady = com.aditya.carromlegends.economy.Missions.current(d).count { it.done && !it.claimed } + com.aditya.carromlegends.economy.Achievements.unclaimed(d)
+    val ev = com.aditya.carromlegends.economy.Events.active(com.aditya.carromlegends.economy.DailyRewards.effectiveNow(d, now))
+    val eventOn = ev != null
+    val eventSub = ev?.name ?: "Seasonal rewards"
     var choosing by remember { mutableStateOf<GameMode?>(null) }
     val nav = { id: String -> audio?.play(Sfx.MENU_OPEN, 0.6f); onNavigate(id) }
 
@@ -84,6 +87,7 @@ fun MenuScreen(save: SaveManager, onNavigate: (String) -> Unit, onPlay: (GameMod
         Tile("Friends", "Needs a server", Icon.PEOPLE, 0xFF4C7BE0, 0xFF22408F, "Soon") { nav("feature:friends") },
         Tile("Leaderboards", "Your best records", Icon.PODIUM, 0xFFC59A1E, 0xFF6E4E08) { nav("feature:leaderboards") },
         Tile("Strikers & Boards", "20 strikers, 10 boards", Icon.STRIKER, 0xFF1FA6A0, 0xFF0C5A5A) { nav("collection") },
+        Tile("Events", eventSub, Icon.GIFT, 0xFFE06B2B, 0xFF8A2E0A, if (eventOn) "Live" else "") { nav("events") },
         Tile("Missions", "Daily, weekly, achievements", Icon.TARGET, 0xFF2E9B5A, 0xFF145A30, if (missionsReady > 0) "!" else "") { nav("missions") },
         Tile("Shop", "Spend your coins", Icon.BAG, 0xFFE0568A, 0xFF8A1B52) { nav("shop") },
         Tile("Profile", "Stats and settings", Icon.PERSON, 0xFF7A5AD6, 0xFF3E2A8A) { nav("profile") },
@@ -110,7 +114,7 @@ fun MenuScreen(save: SaveManager, onNavigate: (String) -> Unit, onPlay: (GameMod
                         Box(Modifier.fillMaxHeight().fillMaxWidth(info.fraction.coerceAtLeast(0.02f)).background(Brush.horizontalGradient(listOf(Palette.Teal, Color(0xFF2E9BF0))), RoundedCornerShape(4.dp)))
                     }
                 }
-                CoinPill("${d.coins}")
+                Column(verticalArrangement = Arrangement.spacedBy(3.dp)) { CoinPill("${d.coins}"); CoinPill("${d.gems}", gem = true) }
                 RoundIcon("⚙") { nav("profile") }
                 RoundIcon("🔔", dot = loginReady || shotReady) { nav("rewards") }
             }
@@ -136,14 +140,14 @@ fun MenuScreen(save: SaveManager, onNavigate: (String) -> Unit, onPlay: (GameMod
 }
 
 @Composable
-private fun CoinPill(text: String) {
+private fun CoinPill(text: String, gem: Boolean = false) {
     val shimmer = rememberInfiniteTransition(label = "coin")
     val a by shimmer.animateFloat(0.7f, 1f, infiniteRepeatable(tween(1200), RepeatMode.Reverse), label = "a")
     Row(
         Modifier.background(Color(0x66000000), RoundedCornerShape(16.dp)).border(1.dp, Palette.Gold.copy(alpha = a), RoundedCornerShape(16.dp)).padding(horizontal = 8.dp, vertical = 5.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp),
     ) {
-        Box(Modifier.size(16.dp).background(Palette.goldBrush, CircleShape).border(1.dp, Palette.GoldDark, CircleShape))
+        Box(Modifier.size(16.dp).background(if (gem) Brush.verticalGradient(listOf(Color(0xFFBFF3FF), Color(0xFF3FA7D6))) else Palette.goldBrush, if (gem) RoundedCornerShape(4.dp) else CircleShape).border(1.dp, if (gem) Color(0xFF1B4F8A) else Palette.GoldDark, if (gem) RoundedCornerShape(4.dp) else CircleShape))
         Text(text, color = Palette.GoldLight, fontSize = 13.sp, fontWeight = FontWeight.Bold, maxLines = 1)
     }
 }

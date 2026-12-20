@@ -68,7 +68,26 @@ object StrikerStats {
     fun guideBounceLength(def: StrikerDef): Double = 6.0 + def.precision * 2.0
 }
 
+/** Coin (puck) look: colours for the white and black sets. Purely visual. Priced in coins, or in gems when [gemPrice] > 0. */
+data class PuckDef(
+    val id: String, val name: String, val rarity: Rarity, val unlockLevel: Int, val price: Long, val gemPrice: Long,
+    val whiteHi: Long, val whiteLo: Long, val whiteEdge: Long, val blackHi: Long, val blackLo: Long, val blackEdge: Long,
+)
+
 object Catalog {
+    val pucks: List<PuckDef> = listOf(
+        PuckDef("classic", "Classic", Rarity.COMMON, 1, 0, 0, 0xFFFFFFFF, 0xFFE2D8C4, 0xFFA89C84, 0xFF4A4642, 0xFF161412, 0xFF000000),
+        PuckDef("marble", "Marble", Rarity.COMMON, 3, 400, 0, 0xFFF4F1EC, 0xFFC9C4BA, 0xFF8C867A, 0xFF3A3F4A, 0xFF12151C, 0xFF05070B),
+        PuckDef("ice", "Frost", Rarity.RARE, 8, 900, 0, 0xFFF0FAFF, 0xFFB5DDF2, 0xFF5A9CC0, 0xFF3C6A8A, 0xFF10304A, 0xFF05182A),
+        PuckDef("neon", "Neon", Rarity.RARE, 12, 1200, 0, 0xFFE6FFF9, 0xFF3FE0C5, 0xFF0F7A6B, 0xFFB45CFF, 0xFF4A1A8A, 0xFF1A0838),
+        PuckDef("royal", "Royal", Rarity.EPIC, 20, 2500, 0, 0xFFFFF4C2, 0xFFE0B040, 0xFF8A5A06, 0xFF5A1A2E, 0xFF22070F, 0xFF0F0307),
+        PuckDef("fire", "Ember", Rarity.EPIC, 30, 4000, 0, 0xFFFFE9B0, 0xFFFF9A3A, 0xFF9A3406, 0xFF7A2A1A, 0xFF2A0C06, 0xFF120401),
+        PuckDef("galaxy", "Galaxy", Rarity.LEGENDARY, 15, 0, 40, 0xFFE6D9FF, 0xFF8A6AE8, 0xFF3A2290, 0xFF2A3A8A, 0xFF0A0F3A, 0xFF03051A),
+        PuckDef("diamond", "Diamond", Rarity.MYTHIC, 25, 0, 90, 0xFFFFFFFF, 0xFF9FE8FF, 0xFF3E8FB8, 0xFF4A5A70, 0xFF141B2A, 0xFF070A12),
+    )
+    fun puck(id: String): PuckDef = pucks.firstOrNull { it.id == id } ?: pucks[0]
+    fun findPuck(id: String): PuckDef? = pucks.firstOrNull { it.id == id }
+
     private fun s(
         id: String, name: String, r: Rarity, lvl: Int, price: Long, c1: Long, c2: Long, c3: Long,
         p: StrikerPattern, e: StrikerEffect, speed: Int, power: Int, control: Int, precision: Int,

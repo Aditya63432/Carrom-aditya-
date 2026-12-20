@@ -63,7 +63,7 @@ fun CollectionScreen(save: SaveManager, shopMode: Boolean = false, onBack: () ->
         message = when (r) {
             is ShopResult.Ok -> { if (ok.startsWith("Bought")) fx?.unlock(ok.removePrefix("Bought ").removeSuffix("!")); ok }
             is ShopResult.LevelTooLow -> "Reach level ${r.needed} to unlock this."
-            ShopResult.NotEnoughCoins -> "Not enough coins yet. Win matches and claim daily rewards."
+            ShopResult.NotEnoughCoins -> "Not enough coins or gems yet. Win matches, open chests and claim rewards."
             ShopResult.AlreadyOwned -> "You already own this."
             ShopResult.NotOwned -> "You do not own this yet."
             ShopResult.Unknown -> "Something went wrong."
@@ -75,10 +75,10 @@ fun CollectionScreen(save: SaveManager, shopMode: Boolean = false, onBack: () ->
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text("‹", color = Palette.GoldLight, fontSize = 34.sp, modifier = Modifier.clickable(onClick = onBack).padding(end = 12.dp))
                 Text(if (shopMode) "Shop" else "Collection", color = Palette.GoldLight, fontSize = 26.sp, fontWeight = FontWeight.Black, modifier = Modifier.weight(1f))
-                Text("Lv $level   ${d.coins} coins", color = Palette.Gold, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                Text("Lv $level   ${d.coins} coins   ${d.gems} gems", color = Palette.Gold, fontSize = 15.sp, fontWeight = FontWeight.Bold)
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                for ((i, t) in listOf("Strikers", "Boards").withIndex()) {
+                for ((i, t) in listOf("Strikers", "Boards", "Coins").withIndex()) {
                     Box(
                         Modifier.weight(1f).height(38.dp)
                             .background(if (tab == i) Palette.Gold else Color(0x33FFFFFF), RoundedCornerShape(19.dp))
@@ -94,6 +94,10 @@ fun CollectionScreen(save: SaveManager, shopMode: Boolean = false, onBack: () ->
                     for (def in Catalog.strikers.filter { !shopMode || it.id !in d.ownedStrikers }) StrikerRow(def, d.ownedStrikers, d.equippedStriker, level, time,
                         onBuy = { say(save.buyStriker(def.id), "Bought ${def.name}!") },
                         onEquip = { say(save.equipStriker(def.id), "${def.name} equipped.") })
+                } else if (tab == 2) {
+                    for (def in Catalog.pucks.filter { !shopMode || "puck:${it.id}" !in d.ownedCosmetics }) PuckRow(def, d.ownedCosmetics, d.equippedPuck.ifEmpty { "classic" }, level,
+                        onBuy = { say(save.buyPuck(def.id), "Bought ${def.name} coins!") },
+                        onEquip = { say(save.equipPuck(def.id), "${def.name} coins equipped.") })
                 } else {
                     for (def in Catalog.boards.filter { !shopMode || it.id !in d.ownedBoards }) BoardRow(def, d.ownedBoards, d.equippedBoard, level,
                         onBuy = { say(save.buyBoard(def.id), "Bought ${def.name}!") },
@@ -160,5 +164,29 @@ private fun BoardRow(def: BoardDef, owned: Set<String>, equipped: String, level:
         Text(def.rarity.label, color = rc, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
         Text("Same physics on every board. Look only.", color = Palette.TextSoft, fontSize = 11.sp)
         ActionButton(def.id in owned, equipped == def.id, level, def.unlockLevel, def.price, onBuy, onEquip)
+    }
+}
+
+@Composable
+private fun PuckRow(def: com.aditya.carromlegends.catalog.PuckDef, owned: Set<String>, equipped: String, level: Int, onBuy: () -> Unit, onEquip: () -> Unit) {
+    val rc = Color(def.rarity.argb)
+    val isOwned = "puck:${def.id}" in owned
+    RowShell(rc, equipped == def.id, preview = {
+        Canvas(Modifier.size(76.dp)) {
+            val r = size.minDimension * 0.22f
+            drawCoinArt(com.aditya.carromlegends.physics.BodyKind.WHITE, Offset(size.width * 0.3f, size.height * 0.5f), r, def)
+            drawCoinArt(com.aditya.carromlegends.physics.BodyKind.BLACK, Offset(size.width * 0.7f, size.height * 0.5f), r, def)
+        }
+    }) {
+        Text(def.name + " coins", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+        Text(def.rarity.label, color = rc, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+        Text("Look only. Same weight and size as every coin.", color = Palette.TextSoft, fontSize = 11.sp)
+        when {
+            equipped == def.id -> Text("Equipped", color = Palette.Teal, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+            isOwned -> GoldButton("Equip", Modifier.size(width = 96.dp, height = 40.dp), onClick = onEquip)
+            level < def.unlockLevel -> Text("Unlocks at level ${def.unlockLevel}", color = Color(0xFFFFB4A8), fontSize = 12.sp)
+            def.gemPrice > 0 -> GoldButton("Buy ${def.gemPrice} gems", Modifier.size(width = 150.dp, height = 40.dp), onClick = onBuy)
+            else -> GoldButton("Buy ${def.price}", Modifier.size(width = 120.dp, height = 40.dp), onClick = onBuy)
+        }
     }
 }

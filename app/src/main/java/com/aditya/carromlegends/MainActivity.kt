@@ -32,6 +32,7 @@ import com.aditya.carromlegends.tournament.RoundOutcome
 import com.aditya.carromlegends.ui.TournamentScreen
 import com.aditya.carromlegends.ui.CollectionScreen
 import com.aditya.carromlegends.ui.MissionsScreen
+import com.aditya.carromlegends.ui.EventsScreen
 import com.aditya.carromlegends.ui.LeaderboardScreen
 import com.aditya.carromlegends.ui.OnlineFeatureScreen
 import com.aditya.carromlegends.ui.RewardsScreen
@@ -78,6 +79,7 @@ class MainActivity : ComponentActivity() {
                         "profile" -> ProfileScreen(save) { screen = "menu" }
                         "rewards" -> RewardsScreen(save) { screen = "menu" }
                         "collection" -> CollectionScreen(save) { screen = "menu" }
+                        "events" -> EventsScreen(save) { screen = "menu" }
                         "missions" -> MissionsScreen(save) { screen = "menu" }
                         "shop" -> CollectionScreen(save, shopMode = true) { screen = "menu" }
                         "feature:leaderboards" -> LeaderboardScreen(save) { screen = "menu" }

@@ -70,6 +70,21 @@ import kotlinx.coroutines.withContext
 import kotlin.math.atan2
 import kotlin.math.hypot
 
+/** Remembers the last predicted paths so the physics preview is only recomputed when the aim really changes. */
+private class PreviewCache {
+    private var key = ""
+    private var paths: List<com.aditya.carromlegends.game.PreviewPath> = emptyList()
+    fun get(match: CarromMatch, a: AimState): List<com.aditya.carromlegends.game.PreviewPath> {
+        val s = match.striker ?: return emptyList()
+        val k = "${match.shotCount}|${(a.angle * 400).toInt()}|${(a.power * 100).toInt()}|${(s.x * 10).toInt()}"
+        if (k != key) {
+            key = k
+            paths = try { match.previewShot(a.angle, a.power) } catch (e: Exception) { emptyList() }
+        }
+        return paths
+    }
+}
+
 /** A short spark burst where a coin was pocketed. Lives for 0.7 s. */
 private class Burst(val x: Double, val y: Double, val kind: BodyKind, val t0: Double)
 
@@ -97,6 +112,8 @@ fun GameScreen(
     val match = remember(mode) { CarromMatch(mode = mode) }
     val boardDef = Catalog.board(save.data.equippedBoard)
     val strikerDef = Catalog.striker(save.data.equippedStriker)
+    val puckDef = Catalog.puck(save.data.equippedPuck)
+    val previewCache = remember { PreviewCache() }
     // Casual play against the computer or alone gives the equipped striker a very small power bonus. Two-player games stay equal.
     match.playerOneSpeedScale = if (ai != null || mode == GameMode.PRACTICE) StrikerStats.shotSpeedMultiplier(strikerDef) else 1.0
     var matchId by remember { mutableStateOf(java.util.UUID.randomUUID().toString()) }
@@ -211,9 +228,10 @@ fun GameScreen(
                 MatchOutcome(mode, ai != null, humanWon, match.score(Player.ONE), ((System.currentTimeMillis() - startedAt) / 1000).coerceAtLeast(0), if (onFinished != null) "" else matchId, ai?.name),
             )
             onFinished?.invoke(humanWon)
-            if (humanWon == true && mode != GameMode.PRACTICE) fx?.victory()
+            val chest = save.lastReward.chest
+            if (chest != null && onFinished == null) fx?.chest(chest.coins) else if (humanWon == true && mode != GameMode.PRACTICE) fx?.victory()
             val lv = save.lastReward.levelsGained
-            if (lv.isNotEmpty() && onFinished == null) { kotlinx.coroutines.delay(1800); fx?.levelUp(lv.last()) }
+            if (lv.isNotEmpty() && onFinished == null) { kotlinx.coroutines.delay(2900); fx?.levelUp(lv.last()) }
         }
         if (match.phase != Phase.GAME_OVER) recorded = false
     }
@@ -271,7 +289,8 @@ fun GameScreen(
                         },
                 ) {
                     @Suppress("UNUSED_VARIABLE") val redraw = frame
-                    drawCarrom(match, tf, art, aim, seconds, boardDef, strikerDef)
+                    val pv = aim?.let { previewCache.get(match, it) }
+                    drawCarrom(match, tf, art, aim, seconds, boardDef, strikerDef, pv, puckDef)
                     bursts.removeAll { seconds - it.t0 > 0.7 }
                     for (b in bursts) drawBurst(b, tf, seconds - b.t0)
                 }
@@ -453,6 +472,9 @@ private fun ResultDialog(match: CarromMatch, mode: GameMode, ai: AiLevel?, rewar
         else Text("Points ${match.score(Player.ONE)} in ${match.shotCount} shots", fontSize = 18.sp, color = Color.White)
         if (reward.coins > 0 || reward.xp > 0) {
             Text("+${reward.coins} coins   +${reward.xp} XP", fontSize = 16.sp, color = Palette.Gold, fontWeight = FontWeight.Bold)
+            reward.chest?.let { c ->
+                Text("${c.tier.label} chest: +${c.coins} coins" + (if (c.gems > 0) "  +${c.gems} gems" else "") + (c.puckId?.let { "  +${Catalog.puck(it).name} coins set!" } ?: ""), fontSize = 14.sp, color = Palette.GoldLight, fontWeight = FontWeight.Bold)
+            }
             if (reward.levelsGained.isNotEmpty()) Text("Level ${reward.levelsGained.last()}!  +${reward.levelUpCoins} coins", fontSize = 15.sp, color = Palette.Teal, fontWeight = FontWeight.Bold)
             for (u in reward.unlocked) Text("Unlocked: $u", fontSize = 13.sp, color = Palette.TextSoft)
         }

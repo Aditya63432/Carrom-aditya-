@@ -47,6 +47,9 @@ data class SaveData(
     val avatar: Int = 0,
     val coins: Long = 0,
     val xp: Long = 0,
+    /** Premium currency. It is only earned in the game (chests, events, achievements), never bought. */
+    val gems: Long = 0,
+    val equippedPuck: String = "",
     val ownedStrikers: Set<String> = emptySet(),
     val ownedBoards: Set<String> = emptySet(),
     val ownedCosmetics: Set<String> = emptySet(),
@@ -83,6 +86,8 @@ data class SaveData(
         o.put("avatar", avatar)
         o.put("coins", coins)
         o.put("xp", xp)
+        o.put("gems", gems)
+        o.put("equippedPuck", equippedPuck)
         o.put("ownedStrikers", JSONArray(ownedStrikers.sorted()))
         o.put("ownedBoards", JSONArray(ownedBoards.sorted()))
         o.put("ownedCosmetics", JSONArray(ownedCosmetics.sorted()))
@@ -156,6 +161,8 @@ fun saveDataFromJson(o: JSONObject): SaveData {
         avatar = o.optInt("avatar", 0),
         coins = o.optLong("coins", 0).coerceAtLeast(0),
         xp = o.optLong("xp", 0).coerceAtLeast(0),
+        gems = o.optLong("gems", 0).coerceAtLeast(0),
+        equippedPuck = o.optString("equippedPuck", ""),
         ownedStrikers = o.optJSONArray("ownedStrikers").strings().toSet(),
         ownedBoards = o.optJSONArray("ownedBoards").strings().toSet(),
         ownedCosmetics = o.optJSONArray("ownedCosmetics").strings().toSet(),

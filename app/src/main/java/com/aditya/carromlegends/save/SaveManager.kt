@@ -9,6 +9,9 @@ import com.aditya.carromlegends.economy.DailyRewards
 import com.aditya.carromlegends.economy.FreeShotTier
 import com.aditya.carromlegends.economy.GameProgress
 import com.aditya.carromlegends.economy.Achievements
+import com.aditya.carromlegends.economy.EventDef
+import com.aditya.carromlegends.economy.Events
+import com.aditya.carromlegends.economy.Milestone
 import com.aditya.carromlegends.economy.Metric
 import com.aditya.carromlegends.economy.Missions
 import com.aditya.carromlegends.economy.MatchReward
@@ -83,6 +86,7 @@ class SaveManager(private val repo: SaveRepository) {
                     if (o.vsComputer && (o.aiLevel == "HARD" || o.aiLevel == "EXPERT")) d = Missions.record(d, Metric.WIN_HARD, 1, now)
                 }
             }
+            if (o.mode != GameMode.PRACTICE) d = Events.record(d, o.humanWon == true, now)
             Missions.record(d, Metric.POCKET, o.coinsPocketed, now)
         }
         lastReward = reward
@@ -95,6 +99,13 @@ class SaveManager(private val repo: SaveRepository) {
     }
     fun buyStriker(id: String) = shop(GameProgress.buyStriker(data, id, System.currentTimeMillis()))
     fun buyBoard(id: String) = shop(GameProgress.buyBoard(data, id, System.currentTimeMillis()))
+    fun buyPuck(id: String) = shop(GameProgress.buyPuck(data, id, System.currentTimeMillis()))
+    fun equipPuck(id: String) = shop(GameProgress.equipPuck(data, id))
+    fun claimEvent(e: EventDef, m: Milestone): Long? {
+        val r = Events.claim(data, e, m, System.currentTimeMillis()) ?: return null
+        update { r.first }
+        return r.second
+    }
     fun equipStriker(id: String) = shop(GameProgress.equipStriker(data, id))
     fun equipBoard(id: String) = shop(GameProgress.equipBoard(data, id))
 
