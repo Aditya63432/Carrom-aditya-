@@ -95,6 +95,27 @@ class SaveManager(private val repo: SaveRepository) {
         return r
     }
 
+    fun enterCup(def: com.aditya.carromlegends.tournament.CupDef): com.aditya.carromlegends.tournament.EnterResult {
+        val r = com.aditya.carromlegends.tournament.Tournaments.enter(data, def, System.currentTimeMillis(), UUID.randomUUID().toString())
+        if (r is com.aditya.carromlegends.tournament.EnterResult.Ok) update { r.data }
+        return r
+    }
+
+    fun reportCupResult(humanWon: Boolean?): com.aditya.carromlegends.tournament.RoundOutcome {
+        val r = com.aditya.carromlegends.tournament.Tournaments.reportResult(data, humanWon, System.currentTimeMillis())
+        val nd = when (r) {
+            is com.aditya.carromlegends.tournament.RoundOutcome.NextRound -> r.data
+            is com.aditya.carromlegends.tournament.RoundOutcome.Won -> r.data
+            is com.aditya.carromlegends.tournament.RoundOutcome.Eliminated -> r.data
+            is com.aditya.carromlegends.tournament.RoundOutcome.Replay -> r.data
+            else -> null
+        }
+        if (nd != null) update { nd }
+        return r
+    }
+
+    fun forfeitCup() = update { com.aditya.carromlegends.tournament.Tournaments.forfeit(it, System.currentTimeMillis()) }
+
     /** Remembers the latest time seen. Call on app start and when a screen opens. */
     fun touchClock() = update { DailyRewards.touch(it, System.currentTimeMillis()) }
 

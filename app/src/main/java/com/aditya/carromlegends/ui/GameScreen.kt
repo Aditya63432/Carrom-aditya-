@@ -89,7 +89,11 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawBurst(b: Burst,
 private const val FULL_POWER_DRAG_CM = 14.0
 
 @Composable
-fun GameScreen(mode: GameMode, ai: AiLevel?, save: SaveManager, onExit: () -> Unit) {
+fun GameScreen(
+    mode: GameMode, ai: AiLevel?, save: SaveManager, onExit: () -> Unit,
+    /** Set for tournament matches: called once with the result (null = draw). Normal match rewards are not paid then. */
+    onFinished: ((Boolean?) -> Unit)? = null,
+) {
     val match = remember(mode) { CarromMatch(mode = mode) }
     val boardDef = Catalog.board(save.data.equippedBoard)
     val strikerDef = Catalog.striker(save.data.equippedStriker)
@@ -203,8 +207,9 @@ fun GameScreen(mode: GameMode, ai: AiLevel?, save: SaveManager, onExit: () -> Un
                 else -> match.winner == Player.ONE
             }
             save.recordMatch(
-                MatchOutcome(mode, ai != null, humanWon, match.score(Player.ONE), ((System.currentTimeMillis() - startedAt) / 1000).coerceAtLeast(0), matchId, ai?.name),
+                MatchOutcome(mode, ai != null, humanWon, match.score(Player.ONE), ((System.currentTimeMillis() - startedAt) / 1000).coerceAtLeast(0), if (onFinished != null) "" else matchId, ai?.name),
             )
+            onFinished?.invoke(humanWon)
         }
         if (match.phase != Phase.GAME_OVER) recorded = false
     }
@@ -284,7 +289,7 @@ fun GameScreen(mode: GameMode, ai: AiLevel?, save: SaveManager, onExit: () -> Un
     }
 
     if (match.phase == Phase.GAME_OVER) {
-        ResultDialog(match, mode, ai, save.lastReward, onAgain = { match.restart(); matchId = java.util.UUID.randomUUID().toString(); startedAt = System.currentTimeMillis(); aim = null; say(startMessage(mode)); frame++ }, onExit = onExit)
+        ResultDialog(match, mode, ai, save.lastReward, cup = onFinished != null, onAgain = { match.restart(); matchId = java.util.UUID.randomUUID().toString(); startedAt = System.currentTimeMillis(); aim = null; say(startMessage(mode)); frame++ }, onExit = onExit)
     }
     if (paused && match.phase != Phase.GAME_OVER) {
         PauseDialog(
@@ -430,7 +435,7 @@ fun GoldButton(text: String, modifier: Modifier = Modifier, enabled: Boolean = t
 }
 
 @Composable
-private fun ResultDialog(match: CarromMatch, mode: GameMode, ai: AiLevel?, reward: MatchReward, onAgain: () -> Unit, onExit: () -> Unit) {
+private fun ResultDialog(match: CarromMatch, mode: GameMode, ai: AiLevel?, reward: MatchReward, cup: Boolean, onAgain: () -> Unit, onExit: () -> Unit) {
     DialogShell {
         val title = when {
             mode == GameMode.PRACTICE -> "Board cleared!"
@@ -447,8 +452,8 @@ private fun ResultDialog(match: CarromMatch, mode: GameMode, ai: AiLevel?, rewar
             if (reward.levelsGained.isNotEmpty()) Text("Level ${reward.levelsGained.last()}!  +${reward.levelUpCoins} coins", fontSize = 15.sp, color = Palette.Teal, fontWeight = FontWeight.Bold)
             for (u in reward.unlocked) Text("Unlocked: $u", fontSize = 13.sp, color = Palette.TextSoft)
         }
-        GoldButton("Play again", Modifier.fillMaxWidth(), onClick = onAgain)
-        GoldButton("Main menu", Modifier.fillMaxWidth(), onClick = onExit)
+        if (!cup) GoldButton("Play again", Modifier.fillMaxWidth(), onClick = onAgain)
+        GoldButton(if (cup) "Continue" else "Main menu", Modifier.fillMaxWidth(), onClick = onExit)
     }
 }
 

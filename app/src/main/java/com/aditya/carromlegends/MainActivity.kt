@@ -23,6 +23,8 @@ import com.aditya.carromlegends.audio.Sfx
 import com.aditya.carromlegends.game.GameMode
 import com.aditya.carromlegends.save.FileSaveRepository
 import com.aditya.carromlegends.save.SaveManager
+import com.aditya.carromlegends.tournament.RoundOutcome
+import com.aditya.carromlegends.ui.TournamentScreen
 import com.aditya.carromlegends.ui.CollectionScreen
 import com.aditya.carromlegends.ui.LeaderboardScreen
 import com.aditya.carromlegends.ui.OnlineFeatureScreen
@@ -51,10 +53,11 @@ class MainActivity : ComponentActivity() {
                     var screen by rememberSaveable { mutableStateOf("menu") }
                     var modeName by rememberSaveable { mutableStateOf(GameMode.CLASSIC.name) }
                     var aiName by rememberSaveable { mutableStateOf("") }
+                    var cupMessage by rememberSaveable { mutableStateOf("") }
                     audio.sfxOn = save.data.settings.sound
                     audio.musicOn = save.data.settings.music
                     LaunchedEffect(screen) {
-                        audio.setMusic(if (screen == "game") MusicTrack.GAME else MusicTrack.LOBBY)
+                        audio.setMusic(if (screen == "game" || screen == "cupgame") MusicTrack.GAME else MusicTrack.LOBBY)
                         if (screen != "game") audio.play(Sfx.TRANSITION, 0.5f)
                     }
                     when (screen) {
@@ -70,7 +73,22 @@ class MainActivity : ComponentActivity() {
                         "feature:leaderboards" -> LeaderboardScreen(save) { screen = "menu" }
                         "feature:friends" -> OnlineFeatureScreen("friends") { screen = "menu" }
                         "feature:online" -> OnlineFeatureScreen("online") { screen = "menu" }
-                        "feature:tournaments" -> OnlineFeatureScreen("tournaments") { screen = "menu" }
+                        "feature:tournaments" -> TournamentScreen(save, cupMessage, onPlayRound = { lvl -> cupMessage = ""; aiName = lvl.name; modeName = GameMode.CLASSIC.name; screen = "cupgame" }, onBack = { cupMessage = ""; screen = "menu" })
+                        "cupgame" -> GameScreen(
+                            mode = GameMode.CLASSIC,
+                            ai = AiLevel.valueOf(aiName),
+                            save = save,
+                            onExit = { screen = "feature:tournaments" },
+                            onFinished = { won ->
+                                cupMessage = when (val r = save.reportCupResult(won)) {
+                                    is RoundOutcome.NextRound -> "Round won! On to the next match."
+                                    is RoundOutcome.Won -> "You won the cup! +${r.prize} coins."
+                                    is RoundOutcome.Eliminated -> "You are out of the cup. Better luck next time."
+                                    is RoundOutcome.Replay -> "Draw: play this round again."
+                                    RoundOutcome.NoActiveRun -> ""
+                                }
+                            },
+                        )
                         else -> MenuScreen(
                             save = save,
                             onNavigate = { screen = it },
