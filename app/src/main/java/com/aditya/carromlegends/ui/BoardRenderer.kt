@@ -208,6 +208,29 @@ private fun DrawScope.drawDeco(board: BoardDef, t: BoardTransform, half: Double,
     }
     when (board.deco) {
         BoardDeco.NONE -> {}
+        BoardDeco.SKYLINE -> {
+            // a city silhouette along the bottom edge and a warm sunset glow, drawn dimly so it never hides coins
+            drawRect(Color(0xFFFF8A3D).copy(alpha = 0.10f), Offset(t.px(-half), t.py(-half + 22)), Size(t.len(half * 2), t.len(22.0)))
+            var x = -half
+            while (x < half) {
+                val w = 3.0 + rnd() * 4.0
+                val h = 3.0 + rnd() * 10.0
+                drawRect(Color(0xFF05070F).copy(alpha = 0.35f), Offset(t.px(x), t.py(-half + h)), Size(t.len(w), t.len(h)))
+                x += w + 0.6
+            }
+            // the gateway arch in the middle of the top edge
+            drawArc(tc.copy(alpha = 0.35f), 180f, 180f, false, Offset(t.px(-6.0), t.py(half - 1.0)), Size(t.len(12.0), t.len(12.0)), style = Stroke(t.len(0.3)))
+        }
+        BoardDeco.MANDALA -> {
+            val c = Offset(t.px(0.0), t.py(0.0))
+            for (k in 1..4) drawCircle(tc.copy(alpha = 0.22f), t.len(7.0 * k), c, style = Stroke(t.len(0.18).coerceAtLeast(1f)))
+            for (i in 0 until 16) {
+                val a = i * PI / 8
+                val p0 = Offset(c.x + (cos(a) * t.len(7.0)).toFloat(), c.y + (sin(a) * t.len(7.0)).toFloat())
+                val p1 = Offset(c.x + (cos(a) * t.len(21.0)).toFloat(), c.y + (sin(a) * t.len(21.0)).toFloat())
+                drawLine(tc.copy(alpha = 0.18f), p0, p1, t.len(0.16).coerceAtLeast(1f))
+            }
+        }
         BoardDeco.STARS -> for (i in 0 until 70) {
             val x = (rnd() * 2 - 1) * half
             val y = (rnd() * 2 - 1) * half

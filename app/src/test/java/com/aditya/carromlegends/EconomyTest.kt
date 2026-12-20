@@ -186,6 +186,7 @@ class EconomyTest {
     @Test fun catalogIsComplete() {
         assertTrue(Catalog.strikers.size >= 20)
         assertTrue(Catalog.boards.size >= 10)
+        for (n in listOf("wood", "royal", "neon", "fire", "ice", "diamond", "mumbai", "maharaja", "champ")) assertNotNull(Catalog.findBoard(n))
         assertEquals(Catalog.strikers.size, Catalog.strikers.map { it.id }.toSet().size)
         assertEquals(Catalog.boards.size, Catalog.boards.map { it.id }.toSet().size)
         for (r in Rarity.values()) assertTrue("no striker of rarity $r", Catalog.strikers.any { it.rarity == r })
@@ -198,7 +199,7 @@ class EconomyTest {
         assertEquals(20, Catalog.striker("diamond").unlockLevel)
         assertEquals(25, Catalog.board("royal").unlockLevel)
         assertEquals(30, Catalog.striker("fire").unlockLevel)
-        assertEquals(40, Catalog.board("galaxy").unlockLevel)
+        assertEquals(40, Catalog.board("maharaja").unlockLevel)
         assertEquals(50, Catalog.striker("champion").unlockLevel)
     }
 
