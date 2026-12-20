@@ -79,6 +79,13 @@ class CarromMatch(
     var shotCount: Int = 0
         private set
 
+    /** Player who pocketed the queen and still has to cover it with one of their own coins on the next shot. */
+    var queenPendingFor: Player? = null
+        private set
+    /** Player who pocketed and covered the queen. */
+    var queenCoveredBy: Player? = null
+        private set
+
     private val scores = IntArray(2)
     /** How many coins of each colour each player has pocketed (own colour only), used to return coins after a foul. */
     private val ownPocketed = IntArray(2)
@@ -112,6 +119,8 @@ class CarromMatch(
         winner = null
         lastResult = null
         shotCount = 0
+        queenPendingFor = null
+        queenCoveredBy = null
         accumulator = 0.0
         shotTime = 0.0
         shotEvents.clear()
@@ -230,15 +239,69 @@ class CarromMatch(
 
         var gained = 0
         var returned = false
+        var queenNote = ""
         val keepTurn: Boolean
         when (mode) {
             GameMode.CLASSIC -> {
-                gained = own + (if (queen) rules.classicQueenPoints else 0)
-                scores[shooter.ordinal] += gained
                 scores[shooter.other.ordinal] += opponent
+                scores[shooter.ordinal] += own
                 ownPocketed[shooter.ordinal] += own
-                if (foul) returned = returnCoinFor(shooter)
-                keepTurn = !foul && opponent == 0 && (own > 0 || queen)
+                gained = own
+                val qPts = rules.classicQueenPoints
+                var keep = !foul && opponent == 0 && own > 0
+                val pending = queenPendingFor == shooter
+                // Nothing left to cover the queen with: pocketing it counts at once.
+                val noCover = coinsLeft(shooter) == 0
+
+                if (foul) {
+                    returned = returnCoinFor(shooter)
+                    if (queen || pending) {
+                        queenToCentre()
+                        queenNote = "Queen goes back to the centre."
+                    }
+                    queenPendingFor = null
+                } else if (pending) {
+                    queenPendingFor = null
+                    if (own > 0 && opponent == 0) {
+                        queenCoveredBy = shooter
+                        scores[shooter.ordinal] += qPts
+                        gained += qPts
+                        keep = true
+                        queenNote = "Queen covered (+$qPts)!"
+                    } else {
+                        queenToCentre()
+                        keep = false
+                        queenNote = "Queen not covered: it goes back to the centre."
+                    }
+                } else if (queen) {
+                    if ((own > 0 && opponent == 0) || noCover) {
+                        queenCoveredBy = shooter
+                        scores[shooter.ordinal] += qPts
+                        gained += qPts
+                        keep = true
+                        queenNote = "Queen pocketed and covered (+$qPts)!"
+                    } else if (opponent == 0) {
+                        queenPendingFor = shooter
+                        keep = true
+                        queenNote = "Queen pocketed. Pocket one of your coins now to cover it."
+                    } else {
+                        queenToCentre()
+                        keep = false
+                        queenNote = "Queen goes back: an opponent coin fell too."
+                    }
+                }
+
+                // Your last coin may not go in before you have covered the queen.
+                if (!foul && coinsLeft(shooter) == 0 && queenCoveredBy != shooter && queenCoveredBy == null) {
+                    val back = returnCoinFor(shooter)
+                    if (queenPendingFor == shooter) {
+                        queenPendingFor = null
+                        queenToCentre()
+                    }
+                    if (back) queenNote = (queenNote + " Last coin goes back: pocket the queen first.").trim()
+                    keep = false
+                }
+                keepTurn = keep
             }
             GameMode.FREESTYLE -> {
                 gained = whites * rules.freestyleWhitePoints + blacks * rules.freestyleBlackPoints +
@@ -264,7 +327,8 @@ class CarromMatch(
                 append("Foul: striker pocketed. ")
                 if (returned) append("One coin goes back to the centre. ")
             }
-            if (queen) append("Queen pocketed. ")
+            if (queenNote.isNotEmpty()) append("$queenNote ")
+            else if (queen) append("Queen pocketed. ")
             when (mode) {
                 GameMode.CLASSIC -> {
                     if (own > 0) append("$own own coin${if (own > 1) "s" else ""} pocketed. ")
@@ -283,13 +347,16 @@ class CarromMatch(
         var endMsg = ""
         when (mode) {
             GameMode.CLASSIC -> {
+                // A player wins when all their coins are gone and the queen is covered (by them, or by nobody
+                // is impossible because the queen must be pocketed first).
+                val queenDone = !queenOnBoard() && queenPendingFor == null
                 win = when {
-                    coinsLeft(Player.ONE) == 0 -> Player.ONE
-                    coinsLeft(Player.TWO) == 0 -> Player.TWO
+                    queenDone && coinsLeft(Player.ONE) == 0 -> Player.ONE
+                    queenDone && coinsLeft(Player.TWO) == 0 -> Player.TWO
                     else -> null
                 }
                 over = win != null
-                if (over) endMsg = "${win!!.label} wins by pocketing all nine coins."
+                if (over) endMsg = "${win!!.label} wins: all coins pocketed and the queen covered."
             }
             GameMode.FREESTYLE -> {
                 val one = scores[0]
@@ -341,6 +408,17 @@ class CarromMatch(
                 }
             }
         }
+    }
+
+    /** Puts the pocketed queen back at the centre (or the nearest free spot). */
+    private fun queenToCentre() {
+        val q = world.bodies.firstOrNull { it.kind == BodyKind.QUEEN } ?: return
+        val spot = findFreeSpotNearCentre(q.radius) ?: return
+        q.x = spot.first
+        q.y = spot.second
+        q.vx = 0.0
+        q.vy = 0.0
+        q.active = true
     }
 
     /** Foul penalty: one coin the player pocketed earlier goes back to the centre. Returns true if one returned. */

@@ -43,6 +43,18 @@ class PhysicsWorld(val config: PhysicsConfig = PhysicsConfig()) {
         return b
     }
 
+    /** An independent copy of this world's current state. The AI uses it to try shots without touching the real game. */
+    fun copyOf(): PhysicsWorld {
+        val w = PhysicsWorld(config)
+        for (b in bodies) {
+            if (!b.active) continue
+            val c = w.addBody(b.kind, b.x, b.y)
+            c.vx = b.vx
+            c.vy = b.vy
+        }
+        return w
+    }
+
     fun remove(body: Body) {
         bodies.remove(body)
     }

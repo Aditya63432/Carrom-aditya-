@@ -37,15 +37,25 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.aditya.carromlegends.ai.AiLevel
+import com.aditya.carromlegends.ai.AiPlayer
 import com.aditya.carromlegends.game.CarromMatch
 import com.aditya.carromlegends.game.GameMode
 import com.aditya.carromlegends.game.Phase
 import com.aditya.carromlegends.game.Player
+import com.aditya.carromlegends.physics.PhysicsEvent
+import com.aditya.carromlegends.save.MatchOutcome
+import com.aditya.carromlegends.save.SaveManager
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 import kotlin.math.atan2
 import kotlin.math.hypot
 
@@ -53,8 +63,14 @@ import kotlin.math.hypot
 private const val FULL_POWER_DRAG_CM = 14.0
 
 @Composable
-fun GameScreen(mode: GameMode, onExit: () -> Unit) {
+fun GameScreen(mode: GameMode, ai: AiLevel?, save: SaveManager, onExit: () -> Unit) {
     val match = remember(mode) { CarromMatch(mode = mode) }
+    val haptic = LocalHapticFeedback.current
+    var thinking by remember { mutableStateOf(false) }
+    var startedAt by remember { mutableStateOf(System.currentTimeMillis()) }
+    var recorded by remember { mutableStateOf(false) }
+    /** Whether a person (not the computer) may use the controls right now. */
+    fun humanTurn(): Boolean = ai == null || match.current == Player.ONE
     // Changing this number makes the canvas and HUD redraw. The physics objects are plain mutable data.
     var frame by remember { mutableStateOf(0L) }
     var seconds by remember { mutableStateOf(0.0) }
@@ -76,7 +92,10 @@ fun GameScreen(mode: GameMode, onExit: () -> Unit) {
                 if (last != 0L && !paused) {
                     val dt = (now - last) / 1_000_000_000.0
                     seconds += dt.coerceAtMost(0.1)
-                    match.update(dt)
+                    val events = match.update(dt)
+                    if (save.data.settings.vibration && events.any { it is PhysicsEvent.Pocketed }) {
+                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                    }
                     if (match.phase != Phase.SIMULATING) {
                         val r = match.lastResult
                         if (r != null && match.shotCount != shownShot) {
@@ -91,12 +110,67 @@ fun GameScreen(mode: GameMode, onExit: () -> Unit) {
         }
     }
 
+    // The computer's turn: think on a background thread using a copy of the physics, show its aim briefly, then shoot.
+    LaunchedEffect(match, ai) {
+        if (ai == null) return@LaunchedEffect
+        while (true) {
+            if (!paused && match.phase == Phase.AIMING && match.current == Player.TWO) {
+                val token = match.shotCount
+                thinking = true
+                delay(650)
+                val shot = if (paused || match.phase != Phase.AIMING || match.shotCount != token) null else try {
+                    withContext(Dispatchers.Default) { AiPlayer.chooseShot(match, ai) }
+                } catch (e: Exception) {
+                    null
+                }
+                thinking = false
+                if (shot != null && !paused && match.phase == Phase.AIMING && match.current == Player.TWO && match.shotCount == token) {
+                    match.placeStriker(shot.strikerX)
+                    aim = AimState(shot.angle, shot.power)
+                    frame++
+                    delay(900)
+                    if (!paused && match.phase == Phase.AIMING && match.current == Player.TWO && match.shotCount == token) {
+                        aim = null
+                        if (!match.shoot(shot.angle, shot.power)) {
+                            // Could not shoot (for example a coin moved into the way): try the middle of the baseline.
+                            match.placeStriker(0.0)
+                            match.shoot(-Math.PI / 2, 0.6)
+                        }
+                    } else {
+                        aim = null
+                    }
+                } else if (shot == null && match.phase == Phase.AIMING && match.current == Player.TWO && !paused && match.shotCount == token) {
+                    // Nothing sensible found: play a plain shot so the game never stalls.
+                    match.placeStriker(0.0)
+                    match.shoot(-Math.PI / 2, 0.5)
+                }
+            }
+            delay(120)
+        }
+    }
+
+    // Record the result once when a match ends.
+    LaunchedEffect(match.phase) {
+        if (match.phase == Phase.GAME_OVER && !recorded) {
+            recorded = true
+            val humanWon: Boolean? = when {
+                mode == GameMode.PRACTICE -> true
+                match.winner == null -> null
+                else -> match.winner == Player.ONE
+            }
+            save.recordMatch(
+                MatchOutcome(mode, ai != null, humanWon, match.score(Player.ONE), ((System.currentTimeMillis() - startedAt) / 1000).coerceAtLeast(0)),
+            )
+        }
+        if (match.phase != Phase.GAME_OVER) recorded = false
+    }
+
     BackHandler { paused = true }
 
     Box(Modifier.fillMaxSize().background(Palette.background)) {
         @Suppress("UNUSED_VARIABLE") val tick = frame
         Column(Modifier.fillMaxSize().padding(horizontal = 12.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            TopBar(match, mode, tick)
+            TopBar(match, mode, ai, tick)
 
             BoxWithConstraints(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
                 val density = LocalDensity.current
@@ -123,12 +197,12 @@ fun GameScreen(mode: GameMode, onExit: () -> Unit) {
                                 onDragEnd = {
                                     val a = aim
                                     aim = null
-                                    if (a != null && match.phase == Phase.AIMING && !paused) {
+                                    if (a != null && match.phase == Phase.AIMING && !paused && humanTurn()) {
                                         if (!match.shoot(a.angle, a.power)) say("Pull back further, and make sure the striker is not touching a coin.", 3.0)
                                     }
                                 },
                                 onDrag = { change, _ ->
-                                    if (match.phase != Phase.AIMING || paused) {
+                                    if (match.phase != Phase.AIMING || paused || !humanTurn()) {
                                         aim = null
                                     } else {
                                         val dx = startX - tf.boardX(change.position.x)
@@ -146,13 +220,13 @@ fun GameScreen(mode: GameMode, onExit: () -> Unit) {
                 }
             }
 
-            StrikerSlider(match, tick) { x -> match.placeStriker(x); frame++ }
+            StrikerSlider(match, tick, humanTurn()) { x -> match.placeStriker(x); frame++ }
 
-            val showToast = seconds < toastUntil
+            val showToast = thinking || seconds < toastUntil
             Box(Modifier.fillMaxWidth().height(36.dp), contentAlignment = Alignment.Center) {
                 if (showToast) {
                     Text(
-                        toast,
+                        if (thinking) "Computer is thinking..." else toast,
                         Modifier.background(Color(0x99000000), RoundedCornerShape(18.dp)).padding(horizontal = 14.dp, vertical = 6.dp),
                         color = Color.White, fontSize = 13.sp, textAlign = TextAlign.Center, maxLines = 2,
                     )
@@ -162,7 +236,7 @@ fun GameScreen(mode: GameMode, onExit: () -> Unit) {
     }
 
     if (match.phase == Phase.GAME_OVER) {
-        ResultDialog(match, mode, onAgain = { match.restart(); aim = null; say(startMessage(mode)); frame++ }, onExit = onExit)
+        ResultDialog(match, mode, ai, onAgain = { match.restart(); startedAt = System.currentTimeMillis(); aim = null; say(startMessage(mode)); frame++ }, onExit = onExit)
     }
     if (paused && match.phase != Phase.GAME_OVER) {
         PauseDialog(
@@ -190,9 +264,9 @@ private fun Avatar(label: String, active: Boolean, colors: List<Color>) {
 }
 
 @Composable
-private fun TopBar(match: CarromMatch, mode: GameMode, @Suppress("UNUSED_PARAMETER") tick: Long) {
+private fun TopBar(match: CarromMatch, mode: GameMode, ai: AiLevel?, @Suppress("UNUSED_PARAMETER") tick: Long) {
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.SpaceBetween) {
-        PlayerTile(match, mode, Player.ONE, "1", listOf(Color(0xFF3FA7D6), Color(0xFF1B4F8A)), Alignment.Start)
+        PlayerTile(match, mode, Player.ONE, "1", "Player 1", listOf(Color(0xFF3FA7D6), Color(0xFF1B4F8A)), Alignment.Start)
         Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(top = 4.dp)) {
             Text(mode.title.uppercase(), color = Palette.GoldLight, fontWeight = FontWeight.Bold, fontSize = 15.sp, letterSpacing = 2.sp)
             Text(
@@ -208,17 +282,17 @@ private fun TopBar(match: CarromMatch, mode: GameMode, @Suppress("UNUSED_PARAMET
         if (mode == GameMode.PRACTICE) {
             Box(Modifier.width(54.dp))
         } else {
-            PlayerTile(match, mode, Player.TWO, "2", listOf(Color(0xFFE0568A), Color(0xFF8A1B52)), Alignment.End)
+            PlayerTile(match, mode, Player.TWO, if (ai != null) "AI" else "2", if (ai != null) "Computer ${ai.title}" else "Player 2", listOf(Color(0xFFE0568A), Color(0xFF8A1B52)), Alignment.End)
         }
     }
 }
 
 @Composable
-private fun PlayerTile(match: CarromMatch, mode: GameMode, p: Player, initial: String, colors: List<Color>, align: Alignment.Horizontal) {
+private fun PlayerTile(match: CarromMatch, mode: GameMode, p: Player, initial: String, name: String, colors: List<Color>, align: Alignment.Horizontal) {
     val active = match.current == p && match.phase != Phase.GAME_OVER
     Column(horizontalAlignment = align, modifier = Modifier.width(96.dp)) {
         Avatar(initial, active, colors)
-        Text(if (mode == GameMode.PRACTICE) "You" else p.label, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+        Text(if (mode == GameMode.PRACTICE) "You" else name, color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             if (align == Alignment.Start) CoinDot(p, mode)
             Text("${match.score(p)}", color = Palette.GoldLight, fontSize = 18.sp, fontWeight = FontWeight.Bold)
@@ -236,8 +310,8 @@ private fun CoinDot(p: Player, mode: GameMode) {
 
 /** The pill at the bottom: drag the striker along it to choose where it sits on your baseline. */
 @Composable
-private fun StrikerSlider(match: CarromMatch, @Suppress("UNUSED_PARAMETER") tick: Long, onPlace: (Double) -> Unit) {
-    val enabled = match.phase == Phase.AIMING
+private fun StrikerSlider(match: CarromMatch, @Suppress("UNUSED_PARAMETER") tick: Long, humanTurn: Boolean, onPlace: (Double) -> Unit) {
+    val enabled = match.phase == Phase.AIMING && humanTurn
     val range = match.config.baselineHalfLength
     BoxWithConstraints(Modifier.fillMaxWidth().height(56.dp).padding(horizontal = 20.dp)) {
         val density = LocalDensity.current
@@ -300,11 +374,13 @@ fun GoldButton(text: String, modifier: Modifier = Modifier, enabled: Boolean = t
 }
 
 @Composable
-private fun ResultDialog(match: CarromMatch, mode: GameMode, onAgain: () -> Unit, onExit: () -> Unit) {
+private fun ResultDialog(match: CarromMatch, mode: GameMode, ai: AiLevel?, onAgain: () -> Unit, onExit: () -> Unit) {
     DialogShell {
         val title = when {
             mode == GameMode.PRACTICE -> "Board cleared!"
-            match.winner != null -> "${match.winner!!.label} wins!"
+            match.winner != null && ai == null -> "${match.winner!!.label} wins!"
+            match.winner == Player.ONE -> "You win!"
+            match.winner == Player.TWO -> "Computer wins"
             else -> "It's a draw"
         }
         Text(title, fontSize = 26.sp, fontWeight = FontWeight.Bold, color = Palette.GoldLight)
