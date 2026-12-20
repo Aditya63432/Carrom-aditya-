@@ -99,7 +99,7 @@ class PhysicsWorldTest {
         val b = w.addBody(BodyKind.BLACK, 0.0, 0.0)
         a.vx = 100.0
         val p0 = a.mass * a.vx + b.mass * b.vx
-        repeat(240) { w.step() }
+        repeat(48) { w.step() } // 0.2 s: long enough to collide, short enough not to reach a wall
         val p1 = a.mass * a.vx + b.mass * b.vx
         assertEquals("momentum is conserved", p0, p1, 1e-6)
         assertTrue("target moves on", b.vx > 90.0)
@@ -113,7 +113,7 @@ class PhysicsWorldTest {
         val s = w.addBody(BodyKind.STRIKER, -10.0, 0.0)
         val c = w.addBody(BodyKind.WHITE, 0.0, 0.0)
         s.vx = 100.0
-        repeat(240) { w.step() }
+        repeat(48) { w.step() } // 0.2 s: collision done, nothing has reached a wall yet
         assertTrue(c.vx > s.vx)
         assertTrue(s.vx > 0.0)
     }
