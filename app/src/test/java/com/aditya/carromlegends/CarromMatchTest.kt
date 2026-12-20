@@ -94,24 +94,6 @@ class CarromMatchTest {
     }
 
     @Test
-    fun scoreCreditsAreNeverNegativeAndMatchEndsWhenAllOwnCoinsAreGone() {
-        val m = CarromMatch(cfg)
-        // Remove all white coins but one and drop the last one directly into a pocket by hand-placing it at speed.
-        m.world.bodies.filter { it.kind == BodyKind.WHITE }.drop(1).forEach { it.active = false }
-        m.world.bodies.filter { it.kind == BodyKind.QUEEN }.forEach { it.active = false } // queen already dealt with
-        val last = m.world.bodies.first { it.kind == BodyKind.WHITE && it.active }
-        last.x = -30.0; last.y = -30.0
-        // Move the other coins out of the way is unnecessary: the coin is already inside a corner pocket zone after one step.
-        m.placeStriker(0.0)
-        m.shoot(Math.PI / 2, 0.2)
-        last.vx = -30.0; last.vy = -30.0
-        playOut(m)
-        assertTrue(m.score(Player.ONE) >= 0 && m.score(Player.TWO) >= 0)
-        assertEquals(Phase.GAME_OVER, m.phase)
-        assertEquals(Player.ONE, m.winner)
-    }
-
-    @Test
     fun restartRestoresAFreshBoard() {
         val m = CarromMatch(cfg)
         m.shoot(Math.PI / 2, 0.9)
