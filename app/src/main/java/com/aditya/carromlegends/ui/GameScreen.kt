@@ -1,6 +1,11 @@
 package com.aditya.carromlegends.ui
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -65,6 +70,21 @@ import kotlinx.coroutines.withContext
 import kotlin.math.atan2
 import kotlin.math.hypot
 
+/** A short spark burst where a coin was pocketed. Lives for 0.7 s. */
+private class Burst(val x: Double, val y: Double, val kind: BodyKind, val t0: Double)
+
+private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawBurst(b: Burst, t: BoardTransform, age: Double) {
+    val k = (age / 0.7).toFloat().coerceIn(0f, 1f)
+    val col = when (b.kind) { BodyKind.QUEEN -> Color(0xFFFF6A5A); BodyKind.BLACK -> Color(0xFFB9B0CC); BodyKind.WHITE -> Color(0xFFFFFFFF); else -> Palette.Gold }
+    val c = Offset(t.px(b.x), t.py(b.y))
+    for (i in 0 until 10) {
+        val a = i * 2 * Math.PI / 10
+        val d = t.len(1.0 + 6.0 * k)
+        drawCircle(col.copy(alpha = 1f - k), t.len(0.5) * (1f - k * 0.6f), c + Offset((kotlin.math.cos(a) * d).toFloat(), (kotlin.math.sin(a) * d).toFloat()))
+    }
+    drawCircle(Palette.GoldLight.copy(alpha = 0.5f * (1f - k)), t.len(2.5 + 4.0 * k), c, style = Stroke(t.len(0.3)))
+}
+
 /** How far (in board cm) the player must drag back for full power. */
 private const val FULL_POWER_DRAG_CM = 14.0
 
@@ -78,6 +98,7 @@ fun GameScreen(mode: GameMode, ai: AiLevel?, save: SaveManager, onExit: () -> Un
     var matchId by remember { mutableStateOf(java.util.UUID.randomUUID().toString()) }
     val haptic = LocalHapticFeedback.current
     val audio = LocalAudio.current
+    val bursts = remember { ArrayList<Burst>() }
     var lastCurrent by remember { mutableStateOf(match.current) }
     var thinking by remember { mutableStateOf(false) }
     var startedAt by remember { mutableStateOf(System.currentTimeMillis()) }
@@ -109,7 +130,7 @@ fun GameScreen(mode: GameMode, ai: AiLevel?, save: SaveManager, onExit: () -> Un
                     for (e in events) when (e) {
                         is PhysicsEvent.BodyHit -> audio?.play(Sfx.COIN_HIT, (e.impactSpeed / 120.0).toFloat().coerceIn(0.2f, 1f))
                         is PhysicsEvent.WallHit -> audio?.play(Sfx.WALL_HIT, (e.impactSpeed / 120.0).toFloat().coerceIn(0.2f, 1f))
-                        is PhysicsEvent.Pocketed -> audio?.play(if (e.body.kind == BodyKind.QUEEN) Sfx.QUEEN else Sfx.POCKET)
+                        is PhysicsEvent.Pocketed -> { bursts.add(Burst(e.body.x, e.body.y, e.body.kind, seconds)); audio?.play(if (e.body.kind == BodyKind.QUEEN) Sfx.QUEEN else Sfx.POCKET) }
                     }
                     if (save.data.settings.vibration && events.any { it is PhysicsEvent.Pocketed }) {
                         haptic.performHapticFeedback(HapticFeedbackType.LongPress)
@@ -194,7 +215,7 @@ fun GameScreen(mode: GameMode, ai: AiLevel?, save: SaveManager, onExit: () -> Un
     Box(Modifier.fillMaxSize().background(Palette.background)) {
         @Suppress("UNUSED_VARIABLE") val tick = frame
         Column(Modifier.fillMaxSize().padding(horizontal = 12.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            TopBar(match, mode, ai, tick)
+            TopBar(match, mode, ai, save.data.name, tick)
 
             BoxWithConstraints(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
                 val density = LocalDensity.current
@@ -242,10 +263,12 @@ fun GameScreen(mode: GameMode, ai: AiLevel?, save: SaveManager, onExit: () -> Un
                 ) {
                     @Suppress("UNUSED_VARIABLE") val redraw = frame
                     drawCarrom(match, tf, art, aim, seconds, boardDef, strikerDef)
+                    bursts.removeAll { seconds - it.t0 > 0.7 }
+                    for (b in bursts) drawBurst(b, tf, seconds - b.t0)
                 }
             }
 
-            StrikerSlider(match, tick, humanTurn()) { x -> match.placeStriker(x); audio?.play(Sfx.PLACE); frame++ }
+            StrikerSlider(match, strikerDef, tick, humanTurn()) { x -> match.placeStriker(x); audio?.play(Sfx.PLACE); frame++ }
 
             val showToast = thinking || seconds < toastUntil
             Box(Modifier.fillMaxWidth().height(36.dp), contentAlignment = Alignment.Center) {
@@ -279,50 +302,58 @@ private fun startMessage(mode: GameMode) = when (mode) {
 }
 
 @Composable
-private fun Avatar(label: String, active: Boolean, colors: List<Color>) {
-    Box(
-        Modifier.size(54.dp)
-            .border(2.dp, if (active) Palette.Gold else Color(0x55FFFFFF), RoundedCornerShape(12.dp))
-            .background(Brush.linearGradient(colors), RoundedCornerShape(12.dp)),
-        contentAlignment = Alignment.Center,
-    ) { Text(label, fontSize = 24.sp, fontWeight = FontWeight.Bold, color = Color.White) }
-}
-
-@Composable
-private fun TopBar(match: CarromMatch, mode: GameMode, ai: AiLevel?, @Suppress("UNUSED_PARAMETER") tick: Long) {
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.SpaceBetween) {
-        PlayerTile(match, mode, Player.ONE, "1", "Player 1", listOf(Color(0xFF3FA7D6), Color(0xFF1B4F8A)), Alignment.Start)
-        Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(top = 4.dp)) {
-            Text(mode.title.uppercase(), color = Palette.GoldLight, fontWeight = FontWeight.Bold, fontSize = 15.sp, letterSpacing = 2.sp)
+private fun TopBar(match: CarromMatch, mode: GameMode, ai: AiLevel?, myName: String, @Suppress("UNUSED_PARAMETER") tick: Long) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        PlayerCard(match, mode, Player.ONE, myName, listOf(Color(0xFF3FA7D6), Color(0xFF1B4F8A)), Modifier.weight(1f), isAi = false)
+        Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.width(72.dp)) {
+            Text(mode.title.uppercase(), color = Palette.GoldLight, fontWeight = FontWeight.Black, fontSize = 11.sp, letterSpacing = 1.sp, maxLines = 1)
             Text(
                 when (mode) {
-                    GameMode.CLASSIC -> "Pocket all 9 coins"
-                    GameMode.FREESTYLE -> "First to ${match.rules.freestyleTarget}"
-                    GameMode.PRACTICE -> "Clear the board"
+                    GameMode.CLASSIC -> "9 coins"
+                    GameMode.FREESTYLE -> "to ${match.rules.freestyleTarget}"
+                    GameMode.PRACTICE -> "Clear all"
                 },
-                color = Palette.TextSoft, fontSize = 12.sp,
+                color = Palette.TextSoft, fontSize = 11.sp, maxLines = 1,
             )
-            Text("Shots: ${match.shotCount}", color = Palette.TextSoft, fontSize = 12.sp)
+            Text("Shot ${match.shotCount + 1}", color = Palette.TextSoft, fontSize = 10.sp, maxLines = 1)
         }
-        if (mode == GameMode.PRACTICE) {
-            Box(Modifier.width(54.dp))
-        } else {
-            PlayerTile(match, mode, Player.TWO, if (ai != null) "AI" else "2", if (ai != null) "Computer ${ai.title}" else "Player 2", listOf(Color(0xFFE0568A), Color(0xFF8A1B52)), Alignment.End)
+        if (mode != GameMode.PRACTICE) {
+            PlayerCard(match, mode, Player.TWO, if (ai != null) "Computer" else "Player 2", listOf(Color(0xFFE0568A), Color(0xFF8A1B52)), Modifier.weight(1f), isAi = ai != null, subtitle = ai?.title)
         }
     }
 }
 
 @Composable
-private fun PlayerTile(match: CarromMatch, mode: GameMode, p: Player, initial: String, name: String, colors: List<Color>, align: Alignment.Horizontal) {
-    val active = match.current == p && match.phase != Phase.GAME_OVER
-    Column(horizontalAlignment = align, modifier = Modifier.width(96.dp)) {
-        Avatar(initial, active, colors)
-        Text(if (mode == GameMode.PRACTICE) "You" else name, color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            if (align == Alignment.Start) CoinDot(p, mode)
-            Text("${match.score(p)}", color = Palette.GoldLight, fontSize = 18.sp, fontWeight = FontWeight.Bold)
-            if (mode == GameMode.CLASSIC) Text("(${match.coinsLeft(p)} left)", color = Palette.TextSoft, fontSize = 11.sp)
-            if (align == Alignment.End) CoinDot(p, mode)
+private fun PlayerCard(
+    match: CarromMatch, mode: GameMode, p: Player, name: String, colors: List<Color>, modifier: Modifier, isAi: Boolean, subtitle: String? = null,
+) {
+    val active = match.current == p && match.phase != Phase.GAME_OVER && mode != GameMode.PRACTICE
+    val pulse = rememberInfiniteTransition(label = "turn")
+    val glow by pulse.animateFloat(0.35f, 1f, infiniteRepeatable(tween(700), RepeatMode.Reverse), label = "glow")
+    val shape = RoundedCornerShape(16.dp)
+    Row(
+        modifier.height(66.dp)
+            .background(Brush.horizontalGradient(listOf(Color(0xCC3A1A78), Color(0xCC1B0A3D))), shape)
+            .border(if (active) 2.5.dp else 1.dp, if (active) Palette.Gold.copy(alpha = glow) else Color(0x55FFFFFF), shape)
+            .padding(6.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Box(
+            Modifier.size(46.dp).background(Brush.linearGradient(colors), CircleShape).border(2.dp, if (active) Palette.GoldLight else Color(0x88FFFFFF), CircleShape),
+            contentAlignment = Alignment.Center,
+        ) { Text(if (isAi) "AI" else name.take(1).uppercase(), fontSize = 20.sp, fontWeight = FontWeight.Black, color = Color.White) }
+        Column(Modifier.weight(1f)) {
+            Text(name, color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                CoinDot(p, mode)
+                Text("${match.score(p)}", color = Palette.GoldLight, fontSize = 22.sp, fontWeight = FontWeight.Black)
+            }
+            val sub = when {
+                active -> if (isAi) "Thinking..." else "YOUR TURN"
+                mode == GameMode.CLASSIC -> "${match.coinsLeft(p)} left"
+                else -> subtitle ?: ""
+            }
+            Text(sub, color = if (active) Palette.Teal else Palette.TextSoft, fontSize = 10.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
         }
     }
 }
@@ -335,7 +366,7 @@ private fun CoinDot(p: Player, mode: GameMode) {
 
 /** The pill at the bottom: drag the striker along it to choose where it sits on your baseline. */
 @Composable
-private fun StrikerSlider(match: CarromMatch, @Suppress("UNUSED_PARAMETER") tick: Long, humanTurn: Boolean, onPlace: (Double) -> Unit) {
+private fun StrikerSlider(match: CarromMatch, striker: com.aditya.carromlegends.catalog.StrikerDef, @Suppress("UNUSED_PARAMETER") tick: Long, humanTurn: Boolean, onPlace: (Double) -> Unit) {
     val enabled = match.phase == Phase.AIMING && humanTurn
     val range = match.config.baselineHalfLength
     BoxWithConstraints(Modifier.fillMaxWidth().height(56.dp).padding(horizontal = 20.dp)) {
@@ -365,9 +396,8 @@ private fun StrikerSlider(match: CarromMatch, @Suppress("UNUSED_PARAMETER") tick
             val cx = pad + frac * (size.width - 2 * pad)
             val r = h * 0.46f
             val blocked = enabled && match.strikerBlocked()
-            drawCircle(Color(0x66000000), r, Offset(cx + 2f, top + track / 2 + 3f))
-            drawCircle(Brush.radialGradient(listOf(Color(0xFFFFF0B0), Color(0xFFE08A1E), Color(0xFF8A3E0A)), Offset(cx - r * 0.3f, top + track / 2 - r * 0.3f), r * 1.4f), r, Offset(cx, top + track / 2))
-            drawCircle(if (blocked) Color(0xFFFF5A5A) else Color(0xFF5A2706), r, Offset(cx, top + track / 2), style = Stroke(if (blocked) 5f else 3f))
+            drawStrikerArt(striker, Offset(cx, top + track / 2), r, 0.0)
+            if (blocked) drawCircle(Color(0xFFFF5A5A), r * 1.05f, Offset(cx, top + track / 2), style = Stroke(5f))
             if (!enabled) drawRoundRect(Color(0x66200A40), Offset(0f, top - 3f), Size(size.width, track + 6f), CornerRadius(track))
         }
     }

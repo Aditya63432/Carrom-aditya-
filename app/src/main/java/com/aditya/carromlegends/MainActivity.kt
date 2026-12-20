@@ -24,6 +24,8 @@ import com.aditya.carromlegends.game.GameMode
 import com.aditya.carromlegends.save.FileSaveRepository
 import com.aditya.carromlegends.save.SaveManager
 import com.aditya.carromlegends.ui.CollectionScreen
+import com.aditya.carromlegends.ui.LeaderboardScreen
+import com.aditya.carromlegends.ui.OnlineFeatureScreen
 import com.aditya.carromlegends.ui.RewardsScreen
 import com.aditya.carromlegends.ui.GameScreen
 import com.aditya.carromlegends.ui.MenuScreen
@@ -65,11 +67,13 @@ class MainActivity : ComponentActivity() {
                         "profile" -> ProfileScreen(save) { screen = "menu" }
                         "rewards" -> RewardsScreen(save) { screen = "menu" }
                         "collection" -> CollectionScreen(save) { screen = "menu" }
+                        "feature:leaderboards" -> LeaderboardScreen(save) { screen = "menu" }
+                        "feature:friends" -> OnlineFeatureScreen("friends") { screen = "menu" }
+                        "feature:online" -> OnlineFeatureScreen("online") { screen = "menu" }
+                        "feature:tournaments" -> OnlineFeatureScreen("tournaments") { screen = "menu" }
                         else -> MenuScreen(
                             save = save,
-                            onProfile = { screen = "profile" },
-                            onRewards = { screen = "rewards" },
-                            onCollection = { screen = "collection" },
+                            onNavigate = { screen = it },
                             onPlay = { m, ai ->
                                 modeName = m.name
                                 aiName = ai?.name ?: ""
