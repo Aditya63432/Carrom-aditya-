@@ -35,6 +35,8 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.aditya.carromlegends.audio.LocalAudio
+import com.aditya.carromlegends.audio.Sfx
 import com.aditya.carromlegends.catalog.BoardDef
 import com.aditya.carromlegends.catalog.Catalog
 import com.aditya.carromlegends.catalog.StrikerDef
@@ -46,6 +48,7 @@ import com.aditya.carromlegends.save.SaveManager
 @Composable
 fun CollectionScreen(save: SaveManager, onBack: () -> Unit) {
     BackHandler(onBack = onBack)
+    val audio = LocalAudio.current
     var tab by remember { mutableStateOf(0) }
     var message by remember { mutableStateOf("") }
     var time by remember { mutableStateOf(0.0) }
@@ -57,7 +60,7 @@ fun CollectionScreen(save: SaveManager, onBack: () -> Unit) {
 
     fun say(r: ShopResult, ok: String) {
         message = when (r) {
-            is ShopResult.Ok -> ok
+            is ShopResult.Ok -> { if (ok.startsWith("Bought")) audio?.play(Sfx.UNLOCK); ok }
             is ShopResult.LevelTooLow -> "Reach level ${r.needed} to unlock this."
             ShopResult.NotEnoughCoins -> "Not enough coins yet. Win matches and claim daily rewards."
             ShopResult.AlreadyOwned -> "You already own this."

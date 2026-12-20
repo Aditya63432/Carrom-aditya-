@@ -32,6 +32,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.aditya.carromlegends.audio.LocalAudio
+import com.aditya.carromlegends.audio.Sfx
 import com.aditya.carromlegends.economy.ClaimResult
 import com.aditya.carromlegends.economy.DailyRewards
 import com.aditya.carromlegends.economy.EconomyConfig
@@ -50,6 +52,7 @@ private fun fmtRemaining(ms: Long): String {
 fun RewardsScreen(save: SaveManager, onBack: () -> Unit) {
     BackHandler(onBack = onBack)
     val cfg = remember { EconomyConfig() }
+    val audio = LocalAudio.current
     var now by remember { mutableStateOf(System.currentTimeMillis()) }
     var message by remember { mutableStateOf("") }
     var shooting by remember { mutableStateOf(false) }
@@ -107,7 +110,7 @@ fun RewardsScreen(save: SaveManager, onBack: () -> Unit) {
                 if (login.available) {
                     GoldButton("Claim ${DailyRewards.loginRewardFor(nextStreak, cfg)} coins", Modifier.fillMaxWidth()) {
                         when (val r = save.claimLogin()) {
-                            is ClaimResult.Ok -> message = "+${r.coins} coins! Day ${r.streak} streak."
+                            is ClaimResult.Ok -> { audio?.play(Sfx.COIN_COLLECT); message = "+${r.coins} coins! Day ${r.streak} streak." }
                             else -> message = "Could not claim right now."
                         }
                     }
@@ -133,7 +136,7 @@ fun RewardsScreen(save: SaveManager, onBack: () -> Unit) {
                         val tier = if (dist < 0.06) FreeShotTier.PERFECT else if (dist < 0.20) FreeShotTier.GOOD else FreeShotTier.BASIC
                         shooting = false
                         when (val r = save.claimFreeShot(tier)) {
-                            is ClaimResult.Ok -> message = (if (tier == FreeShotTier.PERFECT) "Perfect shot! " else if (tier == FreeShotTier.GOOD) "Good shot! " else "Nice try! ") + "+${r.coins} coins"
+                            is ClaimResult.Ok -> { audio?.play(Sfx.REWARD); message = (if (tier == FreeShotTier.PERFECT) "Perfect shot! " else if (tier == FreeShotTier.GOOD) "Good shot! " else "Nice try! ") + "+${r.coins} coins" }
                             else -> message = "Could not claim right now."
                         }
                     }

@@ -80,7 +80,7 @@ fun ProfileScreen(save: SaveManager, onBack: () -> Unit) {
                 ToggleRow("Music", d.settings.music) { save.setSettings(d.settings.copy(music = it)) }
                 ToggleRow("Sound effects", d.settings.sound) { save.setSettings(d.settings.copy(sound = it)) }
                 ToggleRow("Vibration", d.settings.vibration) { save.setSettings(d.settings.copy(vibration = it)) }
-                Text("Music and sound switches are saved now; the audio itself arrives in a later version.", color = Palette.TextSoft, fontSize = 11.sp)
+                Text("All sounds and music are generated inside the app. Settings are saved.", color = Palette.TextSoft, fontSize = 11.sp)
             }
             if (save.recoveredFromDamage) {
                 Text("Your save file was damaged and has been recovered from a backup or reset.", color = Color(0xFFFFB4A8), fontSize = 12.sp)

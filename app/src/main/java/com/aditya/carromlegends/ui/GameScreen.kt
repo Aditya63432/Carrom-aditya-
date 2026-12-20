@@ -46,6 +46,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.aditya.carromlegends.ai.AiLevel
 import com.aditya.carromlegends.ai.AiPlayer
+import com.aditya.carromlegends.audio.LocalAudio
+import com.aditya.carromlegends.audio.Sfx
+import com.aditya.carromlegends.physics.BodyKind
 import com.aditya.carromlegends.catalog.Catalog
 import com.aditya.carromlegends.catalog.StrikerStats
 import com.aditya.carromlegends.economy.MatchReward
@@ -74,6 +77,8 @@ fun GameScreen(mode: GameMode, ai: AiLevel?, save: SaveManager, onExit: () -> Un
     match.playerOneSpeedScale = if (ai != null || mode == GameMode.PRACTICE) StrikerStats.shotSpeedMultiplier(strikerDef) else 1.0
     var matchId by remember { mutableStateOf(java.util.UUID.randomUUID().toString()) }
     val haptic = LocalHapticFeedback.current
+    val audio = LocalAudio.current
+    var lastCurrent by remember { mutableStateOf(match.current) }
     var thinking by remember { mutableStateOf(false) }
     var startedAt by remember { mutableStateOf(System.currentTimeMillis()) }
     var recorded by remember { mutableStateOf(false) }
@@ -101,6 +106,11 @@ fun GameScreen(mode: GameMode, ai: AiLevel?, save: SaveManager, onExit: () -> Un
                     val dt = (now - last) / 1_000_000_000.0
                     seconds += dt.coerceAtMost(0.1)
                     val events = match.update(dt)
+                    for (e in events) when (e) {
+                        is PhysicsEvent.BodyHit -> audio?.play(Sfx.COIN_HIT, (e.impactSpeed / 120.0).toFloat().coerceIn(0.2f, 1f))
+                        is PhysicsEvent.WallHit -> audio?.play(Sfx.WALL_HIT, (e.impactSpeed / 120.0).toFloat().coerceIn(0.2f, 1f))
+                        is PhysicsEvent.Pocketed -> audio?.play(if (e.body.kind == BodyKind.QUEEN) Sfx.QUEEN else Sfx.POCKET)
+                    }
                     if (save.data.settings.vibration && events.any { it is PhysicsEvent.Pocketed }) {
                         haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                     }
@@ -109,6 +119,9 @@ fun GameScreen(mode: GameMode, ai: AiLevel?, save: SaveManager, onExit: () -> Un
                         if (r != null && match.shotCount != shownShot) {
                             shownShot = match.shotCount
                             say(r.message, 5.0)
+                            if (r.foul) audio?.play(Sfx.FOUL) else if (r.pocketedOwn > 0 || r.queenPocketed) audio?.play(Sfx.GOOD_SHOT)
+                            if (match.phase == Phase.AIMING && match.current != lastCurrent && mode != GameMode.PRACTICE) audio?.play(Sfx.TURN)
+                            lastCurrent = match.current
                         }
                     }
                 }
@@ -139,6 +152,7 @@ fun GameScreen(mode: GameMode, ai: AiLevel?, save: SaveManager, onExit: () -> Un
                     delay(900)
                     if (!paused && match.phase == Phase.AIMING && match.current == Player.TWO && match.shotCount == token) {
                         aim = null
+                        audio?.play(Sfx.RELEASE)
                         if (!match.shoot(shot.angle, shot.power)) {
                             // Could not shoot (for example a coin moved into the way): try the middle of the baseline.
                             match.placeStriker(0.0)
@@ -161,6 +175,7 @@ fun GameScreen(mode: GameMode, ai: AiLevel?, save: SaveManager, onExit: () -> Un
     LaunchedEffect(match.phase) {
         if (match.phase == Phase.GAME_OVER && !recorded) {
             recorded = true
+            audio?.play(if (mode == GameMode.PRACTICE || match.winner == Player.ONE || (ai == null && match.winner != null)) Sfx.WIN else if (match.winner == null) Sfx.REWARD else Sfx.LOSE)
             val humanWon: Boolean? = when {
                 mode == GameMode.PRACTICE -> true
                 match.winner == null -> null
@@ -173,6 +188,7 @@ fun GameScreen(mode: GameMode, ai: AiLevel?, save: SaveManager, onExit: () -> Un
         if (match.phase != Phase.GAME_OVER) recorded = false
     }
 
+    LaunchedEffect(match.phase) { if (match.phase == Phase.AIMING && match.shotCount == 0) audio?.play(Sfx.MATCH_START) }
     BackHandler { paused = true }
 
     Box(Modifier.fillMaxSize().background(Palette.background)) {
@@ -200,13 +216,14 @@ fun GameScreen(mode: GameMode, ai: AiLevel?, save: SaveManager, onExit: () -> Un
                             var startX = 0.0
                             var startY = 0.0
                             detectDragGestures(
-                                onDragStart = { o -> startX = tf.boardX(o.x); startY = tf.boardY(o.y) },
+                                onDragStart = { o -> if (match.phase == Phase.AIMING && humanTurn()) audio?.play(Sfx.PULL); startX = tf.boardX(o.x); startY = tf.boardY(o.y) },
                                 onDragCancel = { aim = null },
                                 onDragEnd = {
                                     val a = aim
                                     aim = null
                                     if (a != null && match.phase == Phase.AIMING && !paused && humanTurn()) {
-                                        if (!match.shoot(a.angle, a.power)) say("Pull back further, and make sure the striker is not touching a coin.", 3.0)
+                                        if (match.shoot(a.angle, a.power)) audio?.play(Sfx.RELEASE)
+                                        else say("Pull back further, and make sure the striker is not touching a coin.", 3.0)
                                     }
                                 },
                                 onDrag = { change, _ ->
@@ -228,7 +245,7 @@ fun GameScreen(mode: GameMode, ai: AiLevel?, save: SaveManager, onExit: () -> Un
                 }
             }
 
-            StrikerSlider(match, tick, humanTurn()) { x -> match.placeStriker(x); frame++ }
+            StrikerSlider(match, tick, humanTurn()) { x -> match.placeStriker(x); audio?.play(Sfx.PLACE); frame++ }
 
             val showToast = thinking || seconds < toastUntil
             Box(Modifier.fillMaxWidth().height(36.dp), contentAlignment = Alignment.Center) {
@@ -372,10 +389,11 @@ private fun DialogShell(content: @Composable () -> Unit) {
 
 @Composable
 fun GoldButton(text: String, modifier: Modifier = Modifier, enabled: Boolean = true, onClick: () -> Unit) {
+    val audio = LocalAudio.current
     Box(
         modifier
             .background(if (enabled) Palette.goldBrush else Brush.verticalGradient(listOf(Color(0xFF6E6486), Color(0xFF53496B))), RoundedCornerShape(26.dp))
-            .clickable(enabled = enabled, onClick = onClick)
+            .clickable(enabled = enabled, onClick = { audio?.play(Sfx.CLICK); onClick() })
             .padding(horizontal = 28.dp, vertical = 12.dp),
         contentAlignment = Alignment.Center,
     ) { Text(text, color = if (enabled) Color(0xFF3A1B00) else Color(0xFFB9B0CC), fontWeight = FontWeight.Bold, fontSize = 16.sp) }
