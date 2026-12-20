@@ -17,7 +17,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ChestsEventsTest {
-    private val T0 = 1_797_000_000_000L // mid December 2026
+    private val T0 = 1_797_700_000_000L // mid December 2026
     private fun fresh() = GameProgress.ensureStarted(SaveData(), T0)
 
     @Test fun gemsAreEarnedOnceAndNeverNegative() {
@@ -81,7 +81,7 @@ class ChestsEventsTest {
         assertEquals(m.coins, coins)
         assertNull(Events.claim(d2, e, m, T0))
         // outside any event nothing is recorded
-        val after = Events.record(fresh(), true, 1_800_500_000_000L)
+        val after = Events.record(fresh(), true, 1_802_000_000_000L)
         assertTrue(after.missions.keys.none { it.startsWith("ev:") })
     }
 
