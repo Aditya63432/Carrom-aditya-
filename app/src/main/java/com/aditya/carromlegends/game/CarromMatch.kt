@@ -20,6 +20,27 @@ enum class Player(val coinKind: BodyKind, val label: String) {
 
 enum class Phase { AIMING, SIMULATING, GAME_OVER }
 
+enum class GameMode(val title: String) {
+    /** Own colour only, queen scores, striker foul returns a coin. (Full queen-cover rules arrive in Phase 2.) */
+    CLASSIC("Carrom"),
+    /** Every coin scores for whoever pockets it, and you keep playing while you score. First to the target wins. */
+    FREESTYLE("Freestyle"),
+    /** One player, no turns, no penalties. For aiming practice. */
+    PRACTICE("Practice"),
+}
+
+/** Point values and limits. Change these to rebalance modes without touching the match logic. */
+data class GameRules(
+    val classicQueenPoints: Int = 3,
+    val freestyleBlackPoints: Int = 10,
+    val freestyleWhitePoints: Int = 20,
+    val freestyleQueenPoints: Int = 50,
+    val freestyleTarget: Int = 155,
+    val freestyleFoulPenalty: Int = 10,
+    val practiceCoinPoints: Int = 1,
+    val practiceQueenPoints: Int = 3,
+)
+
 /** What the rules concluded after a shot came to rest. The UI shows [message]. */
 data class ShotResult(
     val shooter: Player,
@@ -40,7 +61,11 @@ data class ShotResult(
  *  - Pocketing the striker is a foul: the turn passes, and one of your earlier coins returns to the centre.
  *  - You win by pocketing all nine of your coins.
  */
-class CarromMatch(val config: PhysicsConfig = PhysicsConfig()) {
+class CarromMatch(
+    val config: PhysicsConfig = PhysicsConfig(),
+    val mode: GameMode = GameMode.CLASSIC,
+    val rules: GameRules = GameRules(),
+) {
     val world = PhysicsWorld(config)
 
     var phase: Phase = Phase.AIMING
@@ -185,11 +210,17 @@ class CarromMatch(val config: PhysicsConfig = PhysicsConfig()) {
         var opponent = 0
         var queen = false
         var foul = false
+        var whites = 0
+        var blacks = 0
         for (e in shotEvents) {
             if (e !is PhysicsEvent.Pocketed) continue
             when (e.body.kind) {
                 BodyKind.STRIKER -> foul = true
                 BodyKind.QUEEN -> queen = true
+                BodyKind.WHITE -> whites++
+                BodyKind.BLACK -> blacks++
+            }
+            when (e.body.kind) {
                 me -> own++
                 opp -> opponent++
                 else -> Unit
@@ -197,39 +228,95 @@ class CarromMatch(val config: PhysicsConfig = PhysicsConfig()) {
         }
         shotEvents.clear()
 
-        scores[shooter.ordinal] += own + (if (queen) 3 else 0)
-        scores[shooter.other.ordinal] += opponent
-        ownPocketed[shooter.ordinal] += own
-
+        var gained = 0
         var returned = false
-        if (foul) returned = returnCoinFor(shooter)
+        val keepTurn: Boolean
+        when (mode) {
+            GameMode.CLASSIC -> {
+                gained = own + (if (queen) rules.classicQueenPoints else 0)
+                scores[shooter.ordinal] += gained
+                scores[shooter.other.ordinal] += opponent
+                ownPocketed[shooter.ordinal] += own
+                if (foul) returned = returnCoinFor(shooter)
+                keepTurn = !foul && opponent == 0 && (own > 0 || queen)
+            }
+            GameMode.FREESTYLE -> {
+                gained = whites * rules.freestyleWhitePoints + blacks * rules.freestyleBlackPoints +
+                    (if (queen) rules.freestyleQueenPoints else 0)
+                scores[shooter.ordinal] += gained
+                if (foul) scores[shooter.ordinal] = (scores[shooter.ordinal] - rules.freestyleFoulPenalty).coerceAtLeast(0)
+                keepTurn = !foul && gained > 0
+            }
+            GameMode.PRACTICE -> {
+                gained = (whites + blacks) * rules.practiceCoinPoints + (if (queen) rules.practiceQueenPoints else 0)
+                scores[shooter.ordinal] += gained
+                keepTurn = true
+            }
+        }
 
         // The striker is always taken off the board and placed again for whoever plays next.
         striker?.let { world.remove(it) }
         striker = null
 
-        val keepTurn = !foul && opponent == 0 && (own > 0 || queen)
         val next = if (keepTurn) shooter else shooter.other
-
         val msg = buildString {
-            if (foul) append("Foul: striker pocketed.${if (returned) " One coin goes back to the centre." else ""} ")
-            if (queen) append("Queen pocketed (+3). ")
-            if (own > 0) append("$own own coin${if (own > 1) "s" else ""} pocketed. ")
-            if (opponent > 0) append("$opponent opponent coin${if (opponent > 1) "s" else ""} pocketed (point to ${shooter.other.label}). ")
-            if (!foul && own == 0 && opponent == 0 && !queen) append("No coin pocketed. ")
-            append(if (keepTurn) "${shooter.label} plays again." else "${next.label}'s turn.")
+            if (foul) {
+                append("Foul: striker pocketed. ")
+                if (returned) append("One coin goes back to the centre. ")
+            }
+            if (queen) append("Queen pocketed. ")
+            when (mode) {
+                GameMode.CLASSIC -> {
+                    if (own > 0) append("$own own coin${if (own > 1) "s" else ""} pocketed. ")
+                    if (opponent > 0) append("$opponent opponent coin${if (opponent > 1) "s" else ""} pocketed (point to ${shooter.other.label}). ")
+                }
+                else -> if (gained > 0) append("+$gained points. ")
+            }
+            if (!foul && gained == 0 && opponent == 0 && !queen) append("No coin pocketed. ")
+            if (mode != GameMode.PRACTICE) append(if (keepTurn) "${shooter.label} plays again." else "${next.label}'s turn.")
         }.trim()
         lastResult = ShotResult(shooter, own, opponent, queen, foul, msg)
 
-        val won = when {
-            coinsLeft(Player.ONE) == 0 -> Player.ONE
-            coinsLeft(Player.TWO) == 0 -> Player.TWO
-            else -> null
+        // ----- match end -----
+        var over = false
+        var win: Player? = null
+        var endMsg = ""
+        when (mode) {
+            GameMode.CLASSIC -> {
+                win = when {
+                    coinsLeft(Player.ONE) == 0 -> Player.ONE
+                    coinsLeft(Player.TWO) == 0 -> Player.TWO
+                    else -> null
+                }
+                over = win != null
+                if (over) endMsg = "${win!!.label} wins by pocketing all nine coins."
+            }
+            GameMode.FREESTYLE -> {
+                val one = scores[0]
+                val two = scores[1]
+                val noCoins = world.bodies.none { it.active && it.kind != BodyKind.STRIKER }
+                if (one >= rules.freestyleTarget || two >= rules.freestyleTarget || noCoins) {
+                    over = true
+                    win = when {
+                        one > two -> Player.ONE
+                        two > one -> Player.TWO
+                        else -> null
+                    }
+                    endMsg = if (win != null) "${win.label} wins $one to $two." else "Draw at $one each."
+                }
+            }
+            GameMode.PRACTICE -> {
+                if (world.bodies.none { it.active && it.kind != BodyKind.STRIKER }) {
+                    over = true
+                    win = Player.ONE
+                    endMsg = "Board cleared!"
+                }
+            }
         }
-        if (won != null) {
-            winner = won
+        if (over) {
+            winner = win
             phase = Phase.GAME_OVER
-            lastResult = lastResult?.copy(message = "${won.label} wins by pocketing all nine coins.")
+            lastResult = lastResult?.copy(message = endMsg)
             return
         }
         current = next

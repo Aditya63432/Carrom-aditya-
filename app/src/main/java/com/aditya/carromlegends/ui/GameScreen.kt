@@ -1,7 +1,10 @@
 package com.aditya.carromlegends.ui
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -13,12 +16,10 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Button
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -26,15 +27,23 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.aditya.carromlegends.game.CarromMatch
+import com.aditya.carromlegends.game.GameMode
 import com.aditya.carromlegends.game.Phase
 import com.aditya.carromlegends.game.Player
 import kotlin.math.atan2
@@ -44,20 +53,37 @@ import kotlin.math.hypot
 private const val FULL_POWER_DRAG_CM = 14.0
 
 @Composable
-fun GameScreen() {
-    val match = remember { CarromMatch() }
+fun GameScreen(mode: GameMode, onExit: () -> Unit) {
+    val match = remember(mode) { CarromMatch(mode = mode) }
     // Changing this number makes the canvas and HUD redraw. The physics objects are plain mutable data.
     var frame by remember { mutableStateOf(0L) }
+    var seconds by remember { mutableStateOf(0.0) }
     var aim by remember { mutableStateOf<AimState?>(null) }
-    var message by remember { mutableStateOf("Player 1: slide the striker, then pull back and release to shoot.") }
+    var paused by remember { mutableStateOf(false) }
+    var toast by remember { mutableStateOf(startMessage(mode)) }
+    var toastUntil by remember { mutableStateOf(4.0) }
+
+    fun say(text: String, forSeconds: Double = 4.0) {
+        toast = text
+        toastUntil = seconds + forSeconds
+    }
 
     LaunchedEffect(match) {
         var last = 0L
+        var shownShot = 0
         while (true) {
-            androidx.compose.runtime.withFrameNanos { now ->
-                if (last != 0L) {
-                    match.update((now - last) / 1_000_000_000.0)
-                    match.lastResult?.let { r -> if (r.message != message && match.phase != Phase.SIMULATING) message = r.message }
+            withFrameNanos { now ->
+                if (last != 0L && !paused) {
+                    val dt = (now - last) / 1_000_000_000.0
+                    seconds += dt.coerceAtMost(0.1)
+                    match.update(dt)
+                    if (match.phase != Phase.SIMULATING) {
+                        val r = match.lastResult
+                        if (r != null && match.shotCount != shownShot) {
+                            shownShot = match.shotCount
+                            say(r.message, 5.0)
+                        }
+                    }
                 }
                 last = now
                 frame = now
@@ -65,112 +91,237 @@ fun GameScreen() {
         }
     }
 
-    Column(
-        Modifier.fillMaxSize().padding(horizontal = 12.dp, vertical = 8.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        // read `frame` so the HUD follows the game
-        val tick = frame
-        Hud(match, tick) { match.restart(); aim = null; message = "New match. Player 1 starts." }
+    BackHandler { paused = true }
 
-        BoxWithConstraints(Modifier.fillMaxWidth().weight(1f)) {
-            val density = LocalDensity.current
-            val boardPx = with(density) { minOf(maxWidth, maxHeight).toPx() }
-            val cfg = match.config
-            val framePx = boardPx * 0.06f
-            val scale = (boardPx - 2 * framePx) / cfg.boardSize.toFloat()
-            val originX = with(density) { (maxWidth.toPx() - boardPx) / 2f } + framePx
-            val originY = with(density) { (maxHeight.toPx() - boardPx) / 2f } + framePx
-            val tf = BoardTransform(originX, originY, scale, cfg.half.toFloat())
+    Box(Modifier.fillMaxSize().background(Palette.background)) {
+        @Suppress("UNUSED_VARIABLE") val tick = frame
+        Column(Modifier.fillMaxSize().padding(horizontal = 12.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            TopBar(match, mode, tick)
 
-            Canvas(
-                Modifier
-                    .fillMaxSize()
-                    .pointerInput(match, originX, originY, scale) {
-                        var startX = 0.0
-                        var startY = 0.0
-                        detectDragGestures(
-                            onDragStart = { o ->
-                                startX = tf.boardX(o.x); startY = tf.boardY(o.y)
-                            },
-                            onDragCancel = { aim = null },
-                            onDragEnd = {
-                                val a = aim
-                                aim = null
-                                if (a != null && match.phase == Phase.AIMING) {
-                                    if (!match.shoot(a.angle, a.power)) message = "Move the striker to a free spot, and pull back further to shoot."
-                                }
-                            },
-                            onDrag = { change, _ ->
-                                if (match.phase != Phase.AIMING) {
+            BoxWithConstraints(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
+                val density = LocalDensity.current
+                val availW = with(density) { maxWidth.toPx() }
+                val availH = with(density) { maxHeight.toPx() }
+                val boardPx = minOf(availW, availH)
+                val cfg = match.config
+                // Leave room for the frame (4.2 cm each side) around the 74 cm playing surface.
+                val scale = boardPx / (cfg.boardSize.toFloat() + 2 * 4.2f * 1.05f)
+                val originX = (availW - boardPx) / 2f + 4.2f * 1.05f * scale
+                val originY = (availH - boardPx) / 2f + 4.2f * 1.05f * scale
+                val tf = remember(originX, originY, scale) { BoardTransform(originX, originY, scale, cfg.half.toFloat()) }
+                val art = remember(tf) { BoardArt(tf, cfg.boardSize) }
+
+                Canvas(
+                    Modifier
+                        .fillMaxSize()
+                        .pointerInput(match, tf) {
+                            var startX = 0.0
+                            var startY = 0.0
+                            detectDragGestures(
+                                onDragStart = { o -> startX = tf.boardX(o.x); startY = tf.boardY(o.y) },
+                                onDragCancel = { aim = null },
+                                onDragEnd = {
+                                    val a = aim
                                     aim = null
-                                } else {
-                                    val cx = tf.boardX(change.position.x)
-                                    val cy = tf.boardY(change.position.y)
-                                    val dx = startX - cx
-                                    val dy = startY - cy
-                                    val dist = hypot(dx, dy)
-                                    aim = if (dist < 0.5) null else AimState(atan2(dy, dx), (dist / FULL_POWER_DRAG_CM).coerceIn(0.0, 1.0))
-                                }
-                                change.consume()
-                            },
-                        )
-                    },
-            ) {
-                @Suppress("UNUSED_VARIABLE") val redraw = frame
-                drawCarrom(match, tf, aim)
+                                    if (a != null && match.phase == Phase.AIMING && !paused) {
+                                        if (!match.shoot(a.angle, a.power)) say("Pull back further, and make sure the striker is not touching a coin.", 3.0)
+                                    }
+                                },
+                                onDrag = { change, _ ->
+                                    if (match.phase != Phase.AIMING || paused) {
+                                        aim = null
+                                    } else {
+                                        val dx = startX - tf.boardX(change.position.x)
+                                        val dy = startY - tf.boardY(change.position.y)
+                                        val dist = hypot(dx, dy)
+                                        aim = if (dist < 0.5) null else AimState(atan2(dy, dx), (dist / FULL_POWER_DRAG_CM).coerceIn(0.0, 1.0))
+                                    }
+                                    change.consume()
+                                },
+                            )
+                        },
+                ) {
+                    @Suppress("UNUSED_VARIABLE") val redraw = frame
+                    drawCarrom(match, tf, art, aim, seconds)
+                }
+            }
+
+            StrikerSlider(match, tick) { x -> match.placeStriker(x); frame++ }
+
+            val showToast = seconds < toastUntil
+            Box(Modifier.fillMaxWidth().height(36.dp), contentAlignment = Alignment.Center) {
+                if (showToast) {
+                    Text(
+                        toast,
+                        Modifier.background(Color(0x99000000), RoundedCornerShape(18.dp)).padding(horizontal = 14.dp, vertical = 6.dp),
+                        color = Color.White, fontSize = 13.sp, textAlign = TextAlign.Center, maxLines = 2,
+                    )
+                }
             }
         }
-
-        // striker slider along the baseline
-        val cfg = match.config
-        val x = match.strikerX.toFloat()
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("Striker", fontSize = 13.sp, color = Color(0xFFCBB89A))
-            Slider(
-                value = x,
-                onValueChange = { v -> match.placeStriker(v.toDouble()); frame++ },
-                valueRange = -cfg.baselineHalfLength.toFloat()..cfg.baselineHalfLength.toFloat(),
-                enabled = match.phase == Phase.AIMING,
-                modifier = Modifier.weight(1f).padding(horizontal = 8.dp),
-            )
-        }
-        Text(message, fontSize = 14.sp, color = Color(0xFFE8DCC8), modifier = Modifier.fillMaxWidth().height(40.dp))
     }
 
     if (match.phase == Phase.GAME_OVER) {
-        Box(Modifier.fillMaxSize().background(Color(0xAA000000)), contentAlignment = Alignment.Center) {
-            Card(colors = CardDefaults.cardColors(containerColor = Color(0xFF2A2018)), shape = RoundedCornerShape(18.dp)) {
-                Column(Modifier.padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Text("${match.winner?.label ?: ""} wins!", fontSize = 26.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
-                    Text("Score  ${match.score(Player.ONE)} : ${match.score(Player.TWO)}", fontSize = 18.sp, color = Color.White)
-                    Button(onClick = { match.restart(); aim = null; message = "New match. Player 1 starts."; frame++ }) { Text("Play again") }
-                }
-            }
+        ResultDialog(match, mode, onAgain = { match.restart(); aim = null; say(startMessage(mode)); frame++ }, onExit = onExit)
+    }
+    if (paused && match.phase != Phase.GAME_OVER) {
+        PauseDialog(
+            onResume = { paused = false },
+            onRestart = { match.restart(); aim = null; paused = false; say(startMessage(mode)) },
+            onQuit = onExit,
+        )
+    }
+}
+
+private fun startMessage(mode: GameMode) = when (mode) {
+    GameMode.CLASSIC -> "Player 1 starts. Slide the striker, pull back and release."
+    GameMode.FREESTYLE -> "Freestyle: any coin scores. First to 155 wins."
+    GameMode.PRACTICE -> "Practice: no turns, no penalties. Clear the board."
+}
+
+@Composable
+private fun Avatar(label: String, active: Boolean, colors: List<Color>) {
+    Box(
+        Modifier.size(54.dp)
+            .border(2.dp, if (active) Palette.Gold else Color(0x55FFFFFF), RoundedCornerShape(12.dp))
+            .background(Brush.linearGradient(colors), RoundedCornerShape(12.dp)),
+        contentAlignment = Alignment.Center,
+    ) { Text(label, fontSize = 24.sp, fontWeight = FontWeight.Bold, color = Color.White) }
+}
+
+@Composable
+private fun TopBar(match: CarromMatch, mode: GameMode, @Suppress("UNUSED_PARAMETER") tick: Long) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.SpaceBetween) {
+        PlayerTile(match, mode, Player.ONE, "1", listOf(Color(0xFF3FA7D6), Color(0xFF1B4F8A)), Alignment.Start)
+        Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(top = 4.dp)) {
+            Text(mode.title.uppercase(), color = Palette.GoldLight, fontWeight = FontWeight.Bold, fontSize = 15.sp, letterSpacing = 2.sp)
+            Text(
+                when (mode) {
+                    GameMode.CLASSIC -> "Pocket all 9 coins"
+                    GameMode.FREESTYLE -> "First to ${match.rules.freestyleTarget}"
+                    GameMode.PRACTICE -> "Clear the board"
+                },
+                color = Palette.TextSoft, fontSize = 12.sp,
+            )
+            Text("Shots: ${match.shotCount}", color = Palette.TextSoft, fontSize = 12.sp)
+        }
+        if (mode == GameMode.PRACTICE) {
+            Box(Modifier.width(54.dp))
+        } else {
+            PlayerTile(match, mode, Player.TWO, "2", listOf(Color(0xFFE0568A), Color(0xFF8A1B52)), Alignment.End)
         }
     }
 }
 
 @Composable
-private fun Hud(match: CarromMatch, @Suppress("UNUSED_PARAMETER") tick: Long, onRestart: () -> Unit) {
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-        for (p in Player.values()) {
-            val active = match.current == p && match.phase != Phase.GAME_OVER
-            Card(
-                Modifier.weight(1f),
-                colors = CardDefaults.cardColors(containerColor = if (active) Color(0xFF4A3516) else Color(0xFF211A13)),
-                shape = RoundedCornerShape(12.dp),
-            ) {
-                Column(Modifier.padding(10.dp)) {
-                    Text(
-                        "${p.label} (${if (p == Player.ONE) "white" else "black"})",
-                        fontSize = 12.sp, color = if (active) Color(0xFFE0A526) else Color(0xFFA89880),
-                    )
-                    Text("${match.score(p)} pts   ${match.coinsLeft(p)} left", fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = Color.White)
-                }
-            }
+private fun PlayerTile(match: CarromMatch, mode: GameMode, p: Player, initial: String, colors: List<Color>, align: Alignment.Horizontal) {
+    val active = match.current == p && match.phase != Phase.GAME_OVER
+    Column(horizontalAlignment = align, modifier = Modifier.width(96.dp)) {
+        Avatar(initial, active, colors)
+        Text(if (mode == GameMode.PRACTICE) "You" else p.label, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            if (align == Alignment.Start) CoinDot(p, mode)
+            Text("${match.score(p)}", color = Palette.GoldLight, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+            if (mode == GameMode.CLASSIC) Text("(${match.coinsLeft(p)} left)", color = Palette.TextSoft, fontSize = 11.sp)
+            if (align == Alignment.End) CoinDot(p, mode)
         }
-        Button(onClick = onRestart) { Text("Restart") }
     }
-    Spacer(Modifier.height(0.dp))
+}
+
+@Composable
+private fun CoinDot(p: Player, mode: GameMode) {
+    if (mode != GameMode.CLASSIC) return
+    Box(Modifier.size(14.dp).background(if (p == Player.ONE) Color(0xFFF7F2E8) else Color(0xFF1B1917), CircleShape).border(1.dp, Color(0x88FFFFFF), CircleShape))
+}
+
+/** The pill at the bottom: drag the striker along it to choose where it sits on your baseline. */
+@Composable
+private fun StrikerSlider(match: CarromMatch, @Suppress("UNUSED_PARAMETER") tick: Long, onPlace: (Double) -> Unit) {
+    val enabled = match.phase == Phase.AIMING
+    val range = match.config.baselineHalfLength
+    BoxWithConstraints(Modifier.fillMaxWidth().height(56.dp).padding(horizontal = 20.dp)) {
+        val density = LocalDensity.current
+        val widthPx = with(density) { maxWidth.toPx() }
+        val pad = with(density) { 26.dp.toPx() }
+        fun toX(px: Float): Double = (((px - pad) / (widthPx - 2 * pad)).coerceIn(0f, 1f) * 2 - 1) * range
+        Canvas(
+            Modifier.fillMaxSize().pointerInput(enabled, widthPx) {
+                if (!enabled) return@pointerInput
+                detectDragGestures(
+                    onDragStart = { o -> onPlace(toX(o.x)) },
+                    onDrag = { change, _ -> onPlace(toX(change.position.x)); change.consume() },
+                )
+            },
+        ) {
+            val h = size.height
+            val track = h * 0.62f
+            val top = (h - track) / 2f
+            drawRoundRect(Color(0xFF2A1450), Offset(0f, top - 3f), Size(size.width, track + 6f), CornerRadius(track))
+            drawRoundRect(
+                Brush.verticalGradient(listOf(Palette.Wood, Palette.WoodDark)), Offset(3f, top), Size(size.width - 6f, track),
+                CornerRadius(track),
+            )
+            drawRoundRect(Palette.goldBrush, Offset(0f, top - 3f), Size(size.width, track + 6f), CornerRadius(track), style = Stroke(3f))
+            val frac = ((match.strikerX / range + 1) / 2).toFloat().coerceIn(0f, 1f)
+            val cx = pad + frac * (size.width - 2 * pad)
+            val r = h * 0.46f
+            val blocked = enabled && match.strikerBlocked()
+            drawCircle(Color(0x66000000), r, Offset(cx + 2f, top + track / 2 + 3f))
+            drawCircle(Brush.radialGradient(listOf(Color(0xFFFFF0B0), Color(0xFFE08A1E), Color(0xFF8A3E0A)), Offset(cx - r * 0.3f, top + track / 2 - r * 0.3f), r * 1.4f), r, Offset(cx, top + track / 2))
+            drawCircle(if (blocked) Color(0xFFFF5A5A) else Color(0xFF5A2706), r, Offset(cx, top + track / 2), style = Stroke(if (blocked) 5f else 3f))
+            if (!enabled) drawRoundRect(Color(0x66200A40), Offset(0f, top - 3f), Size(size.width, track + 6f), CornerRadius(track))
+        }
+    }
+}
+
+@Composable
+private fun DialogShell(content: @Composable () -> Unit) {
+    Box(Modifier.fillMaxSize().background(Color(0xCC12052A)).clickable(enabled = true, onClick = {}), contentAlignment = Alignment.Center) {
+        Column(
+            Modifier.padding(32.dp)
+                .background(Brush.verticalGradient(listOf(Color(0xFF3A1A78), Color(0xFF241050))), RoundedCornerShape(22.dp))
+                .border(2.dp, Palette.goldBrush, RoundedCornerShape(22.dp))
+                .padding(26.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+        ) { content() }
+    }
+}
+
+@Composable
+fun GoldButton(text: String, modifier: Modifier = Modifier, enabled: Boolean = true, onClick: () -> Unit) {
+    Box(
+        modifier
+            .background(if (enabled) Palette.goldBrush else Brush.verticalGradient(listOf(Color(0xFF6E6486), Color(0xFF53496B))), RoundedCornerShape(26.dp))
+            .clickable(enabled = enabled, onClick = onClick)
+            .padding(horizontal = 28.dp, vertical = 12.dp),
+        contentAlignment = Alignment.Center,
+    ) { Text(text, color = if (enabled) Color(0xFF3A1B00) else Color(0xFFB9B0CC), fontWeight = FontWeight.Bold, fontSize = 16.sp) }
+}
+
+@Composable
+private fun ResultDialog(match: CarromMatch, mode: GameMode, onAgain: () -> Unit, onExit: () -> Unit) {
+    DialogShell {
+        val title = when {
+            mode == GameMode.PRACTICE -> "Board cleared!"
+            match.winner != null -> "${match.winner!!.label} wins!"
+            else -> "It's a draw"
+        }
+        Text(title, fontSize = 26.sp, fontWeight = FontWeight.Bold, color = Palette.GoldLight)
+        if (mode != GameMode.PRACTICE) Text("Score  ${match.score(Player.ONE)} : ${match.score(Player.TWO)}", fontSize = 18.sp, color = Color.White)
+        else Text("Points ${match.score(Player.ONE)} in ${match.shotCount} shots", fontSize = 18.sp, color = Color.White)
+        GoldButton("Play again", Modifier.fillMaxWidth(), onClick = onAgain)
+        GoldButton("Main menu", Modifier.fillMaxWidth(), onClick = onExit)
+    }
+}
+
+@Composable
+private fun PauseDialog(onResume: () -> Unit, onRestart: () -> Unit, onQuit: () -> Unit) {
+    DialogShell {
+        Text("Paused", fontSize = 24.sp, fontWeight = FontWeight.Bold, color = Palette.GoldLight)
+        GoldButton("Resume", Modifier.fillMaxWidth(), onClick = onResume)
+        GoldButton("Restart", Modifier.fillMaxWidth(), onClick = onRestart)
+        GoldButton("Quit to menu", Modifier.fillMaxWidth(), onClick = onQuit)
+        Spacer(Modifier.height(2.dp))
+    }
 }
